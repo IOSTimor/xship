@@ -95,7 +95,7 @@ print_recommended_command() {
   local scheme_suggestion=$3
   local app_name_suggestion=$4
   local needs_recommendation=false
-  local command='ios-fastlane-template /path/to/your/ios-project --force'
+  local command='xship init /path/to/your/ios-project --force'
 
   [[ -n "$project_suggestion" ]] && {
     command="${command} --project $(printf '%q' "$project_suggestion")"

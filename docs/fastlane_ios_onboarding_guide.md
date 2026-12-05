@@ -50,14 +50,14 @@ bash scripts/create_project.sh /path/to/your/ios-project
 Or install directly from GitHub:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- /path/to/your/ios-project
 ```
 
 Or install a local command with Homebrew:
 
 ```bash
-brew install --formula https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/Formula/ios-fastlane-template.rb
-ios-fastlane-template /path/to/your/ios-project
+brew install --formula https://raw.githubusercontent.com/IOSTimor/xship/main/Formula/xship.rb
+xship init /path/to/your/ios-project
 ```
 
 If you later want a dedicated Homebrew tap workflow, see [homebrew_tap.md](homebrew_tap.md).
@@ -71,7 +71,7 @@ If the target project already has a `fastlane/` setup, the installer will stop i
 If your repository contains multiple `.xcodeproj` or `.xcworkspace` files, pass explicit values:
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project \
+xship init /path/to/your/ios-project \
   --project MyApp.xcodeproj \
   --workspace MyApp.xcworkspace \
   --scheme MyApp

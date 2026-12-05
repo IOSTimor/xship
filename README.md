@@ -105,19 +105,19 @@ The installer creates `fastlane/.env` when missing. An existing root `.env` is i
 Install with `git clone`:
 
 ```bash
-git clone https://github.com/IOSTimor/ios-fastlane-template.git
-cd ios-fastlane-template/ios-newapp-template
+git clone https://github.com/IOSTimor/xship.git
+cd xship/ios-newapp-template
 bash scripts/create_project.sh /path/to/your/ios-project
 ```
 
 Forced install when the target project already has `fastlane/`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
 ```
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project --force
+xship init /path/to/your/ios-project --force
 ```
 
 The installer refuses to overwrite an existing `fastlane/` setup unless you explicitly pass `--force` or `FORCE_OVERWRITE=true`.
@@ -125,7 +125,7 @@ The installer refuses to overwrite an existing `fastlane/` setup unless you expl
 If detection is ambiguous, set the values explicitly:
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project \
+xship init /path/to/your/ios-project \
   --project MyApp.xcodeproj \
   --workspace MyApp.xcworkspace \
   --scheme MyApp \
@@ -240,9 +240,9 @@ bundle exec fastlane ios submit_review \
 适用于“签名已经由 Xcode 管理”的 iOS 项目的可复用 `fastlane` 发布模板。
 
 [![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Validate](https://img.shields.io/github/actions/workflow/status/IOSTimor/ios-fastlane-template/validate-template.yml?branch=main&label=validate)](https://github.com/IOSTimor/ios-fastlane-template/actions/workflows/validate-template.yml)
-[![Latest Release](https://img.shields.io/github/v/release/IOSTimor/ios-fastlane-template?label=latest%20release)](https://github.com/IOSTimor/ios-fastlane-template/releases)
-[![Homebrew](https://img.shields.io/badge/homebrew-formula-orange)](https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/Formula/ios-fastlane-template.rb)
+[![Validate](https://img.shields.io/github/actions/workflow/status/IOSTimor/xship/validate-template.yml?branch=main&label=validate)](https://github.com/IOSTimor/xship/actions/workflows/validate-template.yml)
+[![Latest Release](https://img.shields.io/github/v/release/IOSTimor/xship?label=latest%20release)](https://github.com/IOSTimor/xship/releases)
+[![Homebrew](https://img.shields.io/badge/homebrew-formula-orange)](https://raw.githubusercontent.com/IOSTimor/xship/main/Formula/xship.rb)
 
 这个仓库只解决一件事：发布自动化。它不会生成 Xcode 工程，不会引入 `match`，也不会假装 Apple 侧前置条件已经帮你处理好了。
 
@@ -264,25 +264,24 @@ bash scripts/install.sh build /你的/iOS项目目录
 
 会自动优先选择 workspace，读取 Xcode 的真实 scheme、Team 和签名配置，输出到目标项目的 `build/`。存在多个 App 时提示选择；CI 可使用 `--non-interactive --scheme MyApp`。若缺少 fastlane 且已安装 Homebrew，会自动安装 fastlane。已有 Fastfile 和环境配置不会改写，Xcode 签名及项目依赖仍需正常。
 
-添加 `--dry-run` 可先查看识别结果。详见[一键打包说明](docs/one_command_ipa.md)。Homebrew v1.3.1 起可直接执行 `iosipa build /你的/iOS项目目录`，Ruby、fastlane 和打包脚本会一并安装。
+添加 `--dry-run` 可先查看识别结果。详见[一键打包说明](docs/one_command_ipa.md)。Homebrew v1.3.1 起可直接执行 `xship build /你的/iOS项目目录`，Ruby、fastlane 和打包脚本会一并安装。
 
 ### 快速开始
 
 使用 `curl` 一键安装：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- /path/to/your/ios-project
 ```
 
 或者先通过 Homebrew 安装命令：
 
 ```bash
-brew tap IOSTimor/ios-release
-brew install ios-fastlane-template
-ios-fastlane-template /path/to/your/ios-project
+brew install IOSTimor/tap/xship
+xship init /path/to/your/ios-project
 ```
 
-这要求 tap 仓库以 `IOSTimor/homebrew-ios-release` 发布，详情见 [docs/homebrew_tap.md](docs/homebrew_tap.md)。
+这要求 tap 仓库以 `IOSTimor/homebrew-tap` 发布，详情见 [docs/homebrew_tap.md](docs/homebrew_tap.md)。
 
 然后进入目标 iOS 工程：
 
@@ -312,19 +311,19 @@ bundle exec fastlane ios local_build scheme:"MyApp" export_method:"development"
 使用 `git clone`：
 
 ```bash
-git clone https://github.com/IOSTimor/ios-fastlane-template.git
-cd ios-fastlane-template/ios-newapp-template
+git clone https://github.com/IOSTimor/xship.git
+cd xship/ios-newapp-template
 bash scripts/create_project.sh /path/to/your/ios-project
 ```
 
 如果目标工程已经有 `fastlane/`，明确强制覆盖时：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
 ```
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project --force
+xship init /path/to/your/ios-project --force
 ```
 
 安装脚本默认不会覆盖已有 `fastlane/`，只有显式传 `--force` 或设置 `FORCE_OVERWRITE=true` 才会覆盖。
@@ -332,7 +331,7 @@ ios-fastlane-template /path/to/your/ios-project --force
 如果自动探测不适合你的工程，也可以手动指定：
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project \
+xship init /path/to/your/ios-project \
   --project MyApp.xcodeproj \
   --workspace MyApp.xcworkspace \
   --scheme MyApp \

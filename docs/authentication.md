@@ -1,4 +1,4 @@
-# iosipa 认证信息获取与配置
+# xship 认证信息获取与配置
 
 适用版本：v1.4.0。配置文件位于**你的 App 项目**的 `fastlane/.env`。
 
@@ -6,10 +6,10 @@
 
 | 使用场景 | 是否需要 App Store Connect 认证 |
 |---|---|
-| `iosipa build` 打本地 IPA | 不需要；沿用 Xcode 签名配置 |
-| `iosipa testflight` | 需要 |
-| `iosipa metadata` | 需要 |
-| `iosipa submit` | 需要 |
+| `xship build` 打本地 IPA | 不需要；沿用 Xcode 签名配置 |
+| `xship testflight` | 需要 |
+| `xship metadata` | 需要 |
+| `xship submit` | 需要 |
 
 认证必需不等于 API Key 必需。发布可选团队 API Key 或 Apple ID 登录。推荐团队 API Key，适合自动化，也减少交互登录；两种方式的能力和限制见 [fastlane 官方认证说明](https://docs.fastlane.tools/getting-started/ios/authentication/)。
 
@@ -30,7 +30,7 @@
 
 第一次申请 API 访问需要 Account Holder。访问开通后，由 Account Holder 或 Admin 创建团队密钥。若没有入口，请让团队的相应管理员操作。[Apple 官方步骤](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api)
 
-创建时起一个方便识别的名称，例如 `iosipa-release`。按实际任务赋予权限；需要提交审核时，可选择具备该能力的 App Manager 角色，无需为此直接选择 Admin。[Apple 提交审核角色要求](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/)
+创建时起一个方便识别的名称，例如 `xship-release`。按实际任务赋予权限；需要提交审核时，可选择具备该能力的 App Manager 角色，无需为此直接选择 Admin。[Apple 提交审核角色要求](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/)
 
 ### 第二步：保存三个值
 
@@ -128,7 +128,7 @@ Team ID 的获取位置见 [Apple 官方说明](https://developer.apple.com/help
 先在项目目录执行：
 
 ```bash
-iosipa testflight --dry-run
+xship testflight --dry-run
 ```
 
 它只验证本地入口和参数并显示执行计划，**不会尝试认证，也不能证明 Key／会话有效**。
@@ -136,7 +136,7 @@ iosipa testflight --dry-run
 准备实际上传时才执行：
 
 ```bash
-iosipa testflight
+xship testflight
 ```
 
 该命令会构建并向 Apple 上传，不是“只测试账号”。若只是维护素材或审核，可选择相应命令，不必先构建。

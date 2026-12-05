@@ -2,7 +2,7 @@
 
 新用户请先阅读 [用户操作手册](user_guide.md)；认证信息来源和填写方法见 [认证指南](authentication.md)。
 
-## Why does `pod search ios-fastlane-template` not find anything?
+## Why does `pod search xship` not find anything?
 
 This repository is not a CocoaPods pod. It is a reusable release automation template. Use one of these instead:
 
@@ -19,13 +19,13 @@ This template assumes signing is already managed by Xcode. It is intentionally s
 The installer refuses to overwrite it by default. Re-run only if you explicitly want replacement:
 
 ```bash
-ios-fastlane-template /path/to/your/ios-project --force
+xship init /path/to/your/ios-project --force
 ```
 
 or:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- /path/to/your/ios-project --force
 ```
 
 ## What if my project has multiple `.xcodeproj` or `.xcworkspace` files?

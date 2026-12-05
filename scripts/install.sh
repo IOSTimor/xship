@@ -123,7 +123,7 @@ else
   fi
 fi
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ios-fastlane-template-install.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/xship-install.XXXXXX")"
 cleanup() {
   rm -rf "$WORK_DIR"
 }
