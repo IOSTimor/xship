@@ -8,7 +8,7 @@ SCRIPT_NAME=${SCRIPT_NAME_OVERRIDE:-$SCRIPT_NAME}
 # Documentation is available without a project, Ruby, Xcode or repository download.
 if [[ "${1:-}" == "docs" ]]; then
   shift
-  DOCS_URL="https://github.com/IOSTimor/ios-fastlane-template/blob/main/docs/user_guide.md"
+  DOCS_URL="https://github.com/IOSTimor/xship/blob/main/docs/user_guide.md"
   if [[ $# -gt 1 ]]; then
     echo "Usage: ${SCRIPT_NAME} docs [--url|--help]" >&2
     exit 1
@@ -49,7 +49,9 @@ fi
 MODE=install
 RELEASE_COMMAND=""
 case "${1:-}" in
+  init) MODE=install; shift ;;
   build) MODE=build; shift ;;
+  flutter) MODE=flutter; shift ;;
   testflight|metadata|submit) MODE=release; RELEASE_COMMAND=$1; shift ;;
 esac
 
@@ -59,6 +61,8 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
   SOURCE_DIR="$(cd "$(dirname "$INSTALL_SOURCE")" && pwd)"
   if [[ "$MODE" == "build" && -f "$SOURCE_DIR/build_local.rb" ]]; then
     exec ruby "$SOURCE_DIR/build_local.rb" "$@"
+  elif [[ "$MODE" == "flutter" && -f "$SOURCE_DIR/build_flutter.rb" ]]; then
+    exec ruby "$SOURCE_DIR/build_flutter.rb" "$@"
   elif [[ "$MODE" == "release" && -f "$SOURCE_DIR/release.rb" ]]; then
     exec ruby "$SOURCE_DIR/release.rb" "$RELEASE_COMMAND" "$@"
   fi
@@ -69,9 +73,10 @@ if [[ "$MODE" != "install" && -z "$TARGET_DIR" ]]; then
   TARGET_DIR=.
 fi
 if [[ "$TARGET_DIR" == "--help" || "$TARGET_DIR" == "-h" ]]; then
-  echo "Usage: ${SCRIPT_NAME} /path/to/your/ios-project [options]"
+  echo "Usage: ${SCRIPT_NAME} init /path/to/your/ios-project [options]"
   echo "Docs: ${SCRIPT_NAME} docs [--url]"
   echo "Build: ${SCRIPT_NAME} build [PROJECT_DIRECTORY] [options]"
+  echo "Flutter: ${SCRIPT_NAME} flutter [PROJECT_DIRECTORY] [options]"
   echo "Release: ${SCRIPT_NAME} testflight|metadata|submit [PROJECT_DIRECTORY] [options]"
   echo "Use ${SCRIPT_NAME} COMMAND --help for command-specific options."
   echo "Options: --force --project PATH --workspace PATH --scheme NAME --app-name NAME --skip-generate-env"
@@ -79,7 +84,7 @@ if [[ "$TARGET_DIR" == "--help" || "$TARGET_DIR" == "-h" ]]; then
 fi
 
 REPO_OWNER=${REPO_OWNER:-IOSTimor}
-REPO_NAME=${REPO_NAME:-ios-fastlane-template}
+REPO_NAME=${REPO_NAME:-xship}
 REPO_REF=${REPO_REF:-main}
 ARCHIVE_URL=${ARCHIVE_URL:-"https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/${REPO_REF}"}
 LOCAL_ARCHIVE_PATH=${LOCAL_ARCHIVE_PATH:-}
@@ -137,10 +142,16 @@ fi
 
 if [[ "$MODE" == "build" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/build_local.rb" ]]; then
-    echo "This template version does not include the one-command builder" >&2
+    echo "This version does not include the iOS local builder" >&2
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/build_local.rb" "$@"
+elif [[ "$MODE" == "flutter" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/build_flutter.rb" ]]; then
+    echo "This version does not include the Flutter IPA builder" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/build_flutter.rb" "$@"
 elif [[ "$MODE" == "release" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/release.rb" ]]; then
     echo "This template version does not include release subcommands" >&2

@@ -233,17 +233,18 @@ if not os.environ.get('MISSING_IPA'):
         self.assertIn('Scheme: RealScheme',result.stdout)
         self.assertFalse((self.app/'fastlane').exists())
 
-    def test_short_command_help_and_legacy_help(self):
-        env=dict(self.env,SCRIPT_NAME_OVERRIDE='iosipa')
+    def test_xship_command_help(self):
+        env=dict(self.env,SCRIPT_NAME_OVERRIDE='xship')
         result=self.run_builder('--help',env=env)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Usage: iosipa build',result.stdout)
+        self.assertIn('Usage: xship build',result.stdout)
         result=subprocess.run(['bash',str(REPO/'scripts/install.sh'),'--help'],env=env,text=True,capture_output=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Usage: iosipa ',result.stdout)
+        self.assertIn('Usage: xship init ',result.stdout)
+        self.assertIn('Flutter: xship flutter ',result.stdout)
         result=self.run_builder('--help')
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Usage: ios-fastlane-template build',result.stdout)
+        self.assertIn('Usage: xship build',result.stdout)
 
     def test_invalid_flags_and_missing_project_fail(self):
         for args in [('--scheme',),('--export-method','upload'),('--project','Missing.xcodeproj'),('--workspace','one','--project','two')]:

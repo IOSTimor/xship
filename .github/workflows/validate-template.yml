@@ -27,11 +27,12 @@ jobs:
       - name: Validate Ruby syntax
         run: |
           ruby -c scripts/build_local.rb
+          ruby -c scripts/build_flutter.rb
           ruby -c scripts/release.rb
           ruby -c ios-newapp-template/fastlane/Fastfile
           ruby -c ios-newapp-template/fastlane/Appfile
-          ruby -c Formula/ios-fastlane-template.rb
-          ruby -c templates/homebrew-tap/Formula/ios-fastlane-template.rb
+          ruby -c Formula/xship.rb
+          ruby -c templates/homebrew-tap/Formula/xship.rb
       - name: Validate shell scripts
         run: |
           for script in scripts/*.sh ios-newapp-template/scripts/*.sh; do

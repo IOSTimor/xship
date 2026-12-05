@@ -15,7 +15,7 @@ class IosipaRelease
     @parameters = {}
     @dry_run = false
     @non_interactive = false
-    name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'iosipa')
+    name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
     parser = OptionParser.new do |options|
       options.banner = "Usage: #{name} #{@action} [PROJECT_DIRECTORY] [options]"
       options.separator "Uses fastlane ios #{LANES.fetch(@action)} in an existing release setup; directory defaults to the current directory."
@@ -46,7 +46,7 @@ class IosipaRelease
     @root = File.expand_path(arguments.first || '.')
     raise Error, "Project directory does not exist: #{@root}" unless File.directory?(@root)
     unless File.file?(File.join(@root, 'fastlane', 'Fastfile'))
-      raise Error, "Release setup not found. Run #{name} #{@root.shellescape} once, then configure fastlane/.env. Existing project files will not be overwritten by this command."
+      raise Error, "Release setup not found. Run #{name} init #{@root.shellescape} once, then configure fastlane/.env. Existing project files will not be overwritten by this command."
     end
     @parameters.each do |key, value|
       raise Error, "Empty value for #{key}" if value.is_a?(String) && value.strip.empty?

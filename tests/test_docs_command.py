@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 REPO=Path(__file__).resolve().parents[1]
-URL='https://github.com/IOSTimor/ios-fastlane-template/blob/main/docs/user_guide.md'
+URL='https://github.com/IOSTimor/xship/blob/main/docs/user_guide.md'
 
 class DocsCommandTests(unittest.TestCase):
     def setUp(self):
@@ -20,7 +20,7 @@ class DocsCommandTests(unittest.TestCase):
         self.bash=shutil.which('bash')
         (self.bin/'basename').symlink_to(shutil.which('basename'))
         self.opener(self.bin/'open')
-        self.env=dict(os.environ,PATH=str(self.bin),SCRIPT_NAME_OVERRIDE='iosipa',OPENED_URL=str(self.capture),LOCAL_ARCHIVE_PATH='/must-not-read',ARCHIVE_URL='https://must-not-download.invalid')
+        self.env=dict(os.environ,PATH=str(self.bin),SCRIPT_NAME_OVERRIDE='xship',OPENED_URL=str(self.capture),LOCAL_ARCHIVE_PATH='/must-not-read',ARCHIVE_URL='https://must-not-download.invalid')
 
     def opener(self,path):
         path.write_text('#!'+sys.executable+'\nimport os,sys\nfrom pathlib import Path\nPath(os.environ["OPENED_URL"]).write_text(sys.argv[1])\nsys.exit(1 if os.environ.get("FAIL_OPEN") else 0)\n')
@@ -42,13 +42,10 @@ class DocsCommandTests(unittest.TestCase):
         self.assertEqual(result.stdout.strip(),URL)
         self.assertFalse(self.capture.exists())
 
-    def test_help_and_legacy_name(self):
+    def test_help_uses_xship_name(self):
         result=self.run_docs('--help')
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Usage: iosipa docs',result.stdout)
-        env=dict(self.env,SCRIPT_NAME_OVERRIDE='ios-fastlane-template')
-        result=self.run_docs('--help',env=env)
-        self.assertIn('Usage: ios-fastlane-template docs',result.stdout)
+        self.assertIn('Usage: xship docs',result.stdout)
         self.assertFalse(self.capture.exists())
 
     def test_xdg_opener_fallback(self):

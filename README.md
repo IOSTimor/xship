@@ -1,8 +1,8 @@
-# iOS Fastlane Release Template
+# xship
 
 [English](#english) | [中文](#中文)
 
-在终端执行 `iosipa docs` 可直接打开操作手册（v1.4.1+）；无图形界面可执行 `iosipa docs --url`。
+在终端执行 `xship docs` 可直接打开操作手册；无图形界面可执行 `xship docs --url`。
 
 **第一次使用：先看 [用户操作手册](docs/user_guide.md)。只打本地包无需 API 认证；上传和审核的配置见 [认证指南](docs/authentication.md)。**
 
@@ -16,12 +16,12 @@
 
 ## English
 
-Reusable `fastlane/` release template for iOS apps that already manage signing in Xcode.
+iOS & Flutter local IPA builder and App Store release CLI.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Validate](https://img.shields.io/github/actions/workflow/status/IOSTimor/ios-fastlane-template/validate-template.yml?branch=main&label=validate)](https://github.com/IOSTimor/ios-fastlane-template/actions/workflows/validate-template.yml)
-[![Latest Release](https://img.shields.io/github/v/release/IOSTimor/ios-fastlane-template?label=latest%20release)](https://github.com/IOSTimor/ios-fastlane-template/releases)
-[![Homebrew](https://img.shields.io/badge/homebrew-formula-orange)](https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/Formula/ios-fastlane-template.rb)
+[![Validate](https://img.shields.io/github/actions/workflow/status/IOSTimor/xship/validate-template.yml?branch=main&label=validate)](https://github.com/IOSTimor/xship/actions/workflows/validate-template.yml)
+[![Latest Release](https://img.shields.io/github/v/release/IOSTimor/xship?label=latest%20release)](https://github.com/IOSTimor/xship/releases)
+[![Homebrew](https://img.shields.io/badge/homebrew-formula-orange)](https://raw.githubusercontent.com/IOSTimor/xship/main/Formula/xship.rb)
 
 This repository focuses on release automation only. It does not generate an Xcode project, manage certificates with `match`, or hide Apple-side prerequisites.
 
@@ -43,25 +43,39 @@ bash scripts/install.sh build /path/to/your/ios-project
 
 The helper prefers an app workspace, reads real schemes and signing settings from Xcode, and exports to the app's `build/` directory. It prompts if several apps are possible; use `--non-interactive --scheme MyApp` in CI. If fastlane is missing and Homebrew is available, it installs fastlane. Your app's existing Fastfile and environment files are preserved. Xcode signing and project dependencies must already be configured.
 
-Preview discovery with `--dry-run`. See [the complete one-command guide](docs/one_command_ipa.md). With Homebrew v1.3.1 or later, use `iosipa build /path/to/your/ios-project` directly; Ruby, fastlane and the builder are installed together.
+Preview discovery with `--dry-run`. See [the complete one-command guide](docs/one_command_ipa.md). With Homebrew, use `xship build /path/to/your/ios-project` directly; Ruby, fastlane and the builder are installed together.
+
+### Standalone Flutter IPA CI command (v2.0.0+)
+
+Build a Flutter iOS IPA independently without Fastlane or `.env`:
+
+```bash
+xship flutter /path/to/your/flutter-app \
+  --export-method app-store \
+  --flavor prod \
+  --build-name 2.0.0 \
+  --build-number 42 \
+  --output-dir ./build/ipa
+```
+
+Supports `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
 
 ### Quick Start
 
-Install with `curl`:
+Install with Homebrew:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IOSTimor/ios-fastlane-template/main/scripts/install.sh | bash -s -- /path/to/your/ios-project
+brew install IOSTimor/tap/xship
+xship init /path/to/your/ios-project
 ```
 
-Or install a local command with Homebrew:
+Or install with `curl`:
 
 ```bash
-brew tap IOSTimor/ios-release
-brew install ios-fastlane-template
-ios-fastlane-template /path/to/your/ios-project
+curl -fsSL https://raw.githubusercontent.com/IOSTimor/xship/main/scripts/install.sh | bash -s -- init /path/to/your/ios-project
 ```
 
-This assumes the tap repository is published as `IOSTimor/homebrew-ios-release`. See [docs/homebrew_tap.md](docs/homebrew_tap.md).
+This assumes the tap repository is published as `IOSTimor/homebrew-tap`. See [docs/homebrew_tap.md](docs/homebrew_tap.md).
 
 Then inside your target iOS project:
 
@@ -436,12 +450,16 @@ python3 -m unittest discover -s tests -v
 
 The tests use temporary projects and action doubles. If fastlane is installed, they also check actual dotenv loading. No test builds an app or uploads to Apple. CI runs the suite on macOS and Linux.
 
-## Unified release commands (v1.4.0+)
+## Unified CLI commands (v2.0.0+)
 
 ```bash
-iosipa testflight /path/to/app
-iosipa metadata /path/to/app --screenshots
-iosipa submit /path/to/app --version 2.0.0 --build-number 42
+xship init /path/to/app
+xship build /path/to/ios-app
+xship flutter /path/to/flutter-app --export-method app-store --build-number 42
+xship testflight /path/to/app
+xship metadata /path/to/app --screenshots
+xship submit /path/to/app --version 2.0.0 --build-number 42
+xship docs
 ```
 
-Release commands use your project's existing fastlane setup. Install the template once with `iosipa /path/to/app`, configure `fastlane/.env`, and prepare real metadata/screenshots before uploading. `submit` requires the exact version/build and defaults to using remote assets and manual release after approval. Append `--dry-run` to preview without contacting Apple. See [发布子命令说明](docs/release_commands.md).
+Release commands use your project's existing fastlane setup. Initialize once with `xship init /path/to/app`, configure `fastlane/.env`, and prepare real metadata/screenshots before uploading. `submit` requires the exact version/build and defaults to using remote assets and manual release after approval. Append `--dry-run` to preview without contacting Apple. See [发布子命令说明](docs/release_commands.md).
