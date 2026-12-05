@@ -19,15 +19,20 @@ class IpaInspector
     sectigo.com comodoca.com usertrust.com example.com example.org example.net
     schema.org opensource.org apache.org ietf.org unicode.org gnu.org
     creativecommons.org purl.org oasis-open.org localhost
+    app-analytics-services.com app-analytics-services-att.com goo.gl
+    firebaseio.com firebaseapp.com crashlytics.com googleapis.com gstatic.com
+    google.com mtcaptcha.com linkedin.com facebook.com fbcdn.net twitter.com
+    sentry.io bugly.qq.com umeng.com
   ].freeze
 
   CONFIG_EXTENSIONS = %w[.json .plist .env .xcconfig .yaml .yml .txt .cfg .conf].freeze
   MAX_CONFIG_BYTES = 2 * 1024 * 1024
-  URL_REGEX = %r{https?://[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9](?::\d{1,5})?(?:/[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?}.freeze
+  URL_REGEX = %r{(?:https?|wss?)://[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9](?::\d{1,5})?(?:/[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]*)?}.freeze
 
   def initialize(argv)
     @options = {
       all_domains: false,
+      verbose: false,
       json: false,
       forbid_hosts: [],
       expect_hosts: []
@@ -38,7 +43,8 @@ class IpaInspector
       options.separator 'Inspect an exported .ipa for version, signing, environment, and embedded domains/URLs.'
       options.on('--forbid-host HOST', 'Fail if this domain (or subdomain) is found in the IPA (repeatable)') { |v| @options[:forbid_hosts] << v.downcase.strip }
       options.on('--expect-host HOST', 'Fail if this domain (or subdomain) is NOT found in the IPA (repeatable)') { |v| @options[:expect_hosts] << v.downcase.strip }
-      options.on('--all-domains', 'Include system/standard domains without noise filtering') { @options[:all_domains] = true }
+      options.on('--verbose', 'Also print extracted full URLs') { @options[:verbose] = true }
+      options.on('--all-domains', 'Include system and third-party SDK domains without noise filtering') { @options[:all_domains] = true }
       options.on('--json', 'Output inspection result as JSON') { @options[:json] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
     end
@@ -149,6 +155,35 @@ class IpaInspector
     {}
   end
 
+  def extract_configured_urls(info)
+    configured = {}
+    info.each do |key, value|
+      next if %w[NSAppTransportSecurity CFBundleURLTypes].include?(key)
+
+      if value.is_a?(String) && value.match?(%r{\A(?:https?|wss?)://})
+        configured[key] = value.strip
+      end
+    end
+    configured
+  end
+
+  def normalize_host(raw_entry)
+    text = raw_entry.to_s.strip
+    return nil if text.empty?
+
+    if text.include?('://')
+      begin
+        host = URI.parse(text).host
+        return host ? host.downcase : nil
+      rescue URI::InvalidURIError
+        return nil
+      end
+    end
+
+    host = text.split('/').first.to_s.split(':').first.to_s.downcase
+    host.include?('.') ? host : nil
+  end
+
   def collect_urls_from_object(value, urls)
     case value
     when String
@@ -186,7 +221,12 @@ class IpaInspector
 
     ats = info['NSAppTransportSecurity']
     if ats.is_a?(Hash) && ats['NSExceptionDomains'].is_a?(Hash)
-      ats['NSExceptionDomains'].each_key { |domain| config_domains << domain.to_s.downcase.strip }
+      ats['NSExceptionDomains'].each_key do |entry|
+        entry_str = entry.to_s.strip
+        urls << entry_str if entry_str.match?(URL_REGEX)
+        host = normalize_host(entry_str)
+        config_domains << host if host
+      end
     end
 
     Dir.glob(File.join(app_dir, '**', '*')).each do |path|
@@ -202,31 +242,38 @@ class IpaInspector
     scan_binary_urls(File.join(app_dir, executable_name), urls) unless executable_name.empty?
     scan_binary_urls(File.join(app_dir, 'Frameworks', 'App.framework', 'App'), urls)
 
-    cleaned_urls = urls.map { |u| u.sub(/[.,;:)\]]+\z/, '') }.uniq.sort
+    cleaned_urls = urls.map { |u| u.sub(/[.,;:)\]_]+\z/, '') }.uniq.sort
     all_hosts = config_domains.dup
     cleaned_urls.each do |u|
-      begin
-        host = URI.parse(u).host
-        all_hosts << host.downcase if host && !host.empty?
-      rescue URI::InvalidURIError
-        next
-      end
+      host = normalize_host(u)
+      all_hosts << host if host
     end
-    all_hosts = all_hosts.reject(&:empty?).uniq.sort
+    all_hosts = all_hosts.compact.reject(&:empty?).uniq.sort
 
     unless @options[:all_domains]
       all_hosts = all_hosts.reject { |host| noise_host?(host) }
       cleaned_urls = cleaned_urls.select do |u|
-        begin
-          host = URI.parse(u).host
-          host && !noise_host?(host.downcase)
-        rescue URI::InvalidURIError
-          false
-        end
+        host = normalize_host(u)
+        host && !noise_host?(host)
       end
     end
 
     [all_hosts, cleaned_urls]
+  end
+
+  def classify_domains(domains)
+    groups = { dev: [], uat: [], prod: [] }
+    domains.each do |host|
+      tokens = host.split(/[.-]/)
+      if tokens.any? { |t| %w[dev test sit qa debug].include?(t) }
+        groups[:dev] << host
+      elsif tokens.any? { |t| %w[uat staging stage pre acc].include?(t) } || host.include?('sguat')
+        groups[:uat] << host
+      else
+        groups[:prod] << host
+      end
+    end
+    groups
   end
 
   def noise_host?(host)
@@ -247,7 +294,9 @@ class IpaInspector
       info = parse_plist_file(File.join(app_dir, 'Info.plist'))
       provision = parse_mobileprovision(File.join(app_dir, 'embedded.mobileprovision'))
       entitlements = provision['Entitlements'].is_a?(Hash) ? provision['Entitlements'] : {}
+      configured_urls = extract_configured_urls(info)
       domains, urls = scan_domains_and_urls(app_dir, info)
+      grouped_domains = classify_domains(domains)
 
       size_mb = (File.size(@ipa_path).to_f / (1024 * 1024)).round(2)
       team_ids = provision['TeamIdentifier']
@@ -269,6 +318,8 @@ class IpaInspector
           aps_environment: entitlements['aps-environment'],
           get_task_allow: entitlements['get-task-allow']
         },
+        configured_urls: configured_urls,
+        domain_groups: grouped_domains,
         domains: domains,
         urls: urls
       }
@@ -301,19 +352,37 @@ class IpaInspector
       puts "APS Env:      #{signing[:aps_environment]}" if signing[:aps_environment]
     end
 
+    unless report[:configured_urls].empty?
+      puts 'Info.plist URLs:'
+      report[:configured_urls].each { |key, value| puts "  - #{key}: #{value}" }
+    end
+
     domains = report[:domains]
     if domains.empty?
       puts 'Domains:      (none detected)'
     else
+      groups = report[:domain_groups]
       puts "Domains (#{domains.length}):"
-      domains.each { |domain| puts "  - #{domain}" }
+      unless groups[:dev].empty?
+        puts "  [DEV/TEST] (#{groups[:dev].length})"
+        groups[:dev].each { |domain| puts "    - #{domain}" }
+      end
+      unless groups[:uat].empty?
+        puts "  [UAT/STAGING] (#{groups[:uat].length})"
+        groups[:uat].each { |domain| puts "    - #{domain}" }
+      end
+      unless groups[:prod].empty?
+        puts "  [PROD/OTHER] (#{groups[:prod].length})"
+        groups[:prod].each { |domain| puts "    - #{domain}" }
+      end
     end
 
     urls = report[:urls]
-    unless urls.empty?
-      shown = @options[:all_domains] ? urls : urls.first(15)
-      puts "URLs (#{urls.length}#{shown.length < urls.length ? ", showing first #{shown.length}" : ''}):"
-      shown.each { |url| puts "  - #{url}" }
+    if @options[:verbose] && !urls.empty?
+      puts "URLs (#{urls.length}):"
+      urls.each { |url| puts "  - #{url}" }
+    elsif !urls.empty?
+      puts "Tip:          #{urls.length} URLs found (pass --verbose to list all)"
     end
     puts '================================================='
   end

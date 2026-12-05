@@ -34,6 +34,10 @@ INFO_PLIST = '''<?xml version="1.0" encoding="UTF-8"?>
     <dict>
       <key>legacy.mycorp.com</key>
       <dict/>
+      <key>https://api.prod.mycorp.com/api/v2/</key>
+      <dict/>
+      <key>wss://ws-uat.mycorp.com</key>
+      <dict/>
     </dict>
   </dict>
 </dict>
@@ -105,11 +109,25 @@ class InspectIpaTests(unittest.TestCase):
         self.assertIn('Bundle ID:    com.example.demoship', result.stdout)
         self.assertIn('Version:      2.2.0 (108)', result.stdout)
         self.assertIn('APS Env:      production', result.stdout)
-        self.assertIn('DemoShip AppStore Profile', result.stdout)
-        for domain in ['api.prod.mycorp.com', 'gateway.mycorp.com', 'dev-api.mycorp.com', 'cdn.mycorp.com', 'legacy.mycorp.com']:
+        self.assertIn('Info.plist URLs:', result.stdout)
+        self.assertIn('APIBaseURL: https://api.prod.mycorp.com/v2', result.stdout)
+        self.assertIn('[DEV/TEST]', result.stdout)
+        self.assertIn('[UAT/STAGING]', result.stdout)
+        self.assertIn('[PROD/OTHER]', result.stdout)
+        for domain in ['api.prod.mycorp.com', 'gateway.mycorp.com', 'dev-api.mycorp.com', 'ws-uat.mycorp.com', 'cdn.mycorp.com', 'legacy.mycorp.com']:
             self.assertIn(domain, result.stdout)
+        # Full URLs should not leak into Domains section or default non-verbose output
+        self.assertNotIn('    - https://', result.stdout)
+        self.assertNotIn('    - wss://', result.stdout)
+        self.assertNotIn('URLs (', result.stdout)
+        self.assertIn('--verbose', result.stdout)
         self.assertNotIn('www.apple.com', result.stdout)
         self.assertNotIn('www.w3.org', result.stdout)
+
+        verbose = self.run_inspect(self.ipa, '--verbose')
+        self.assertEqual(verbose.returncode, 0, verbose.stderr)
+        self.assertIn('URLs (', verbose.stdout)
+        self.assertIn('https://gateway.mycorp.com/api', verbose.stdout)
 
     def test_json_output_and_all_domains(self):
         result = self.run_inspect(self.ipa, '--json', '--all-domains')

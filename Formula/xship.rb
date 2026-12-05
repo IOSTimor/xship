@@ -1,8 +1,8 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.0/scripts/install.sh"
-  version "2.2.0"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/install.sh"
+  version "2.2.1"
   sha256 "21eaaf7d366ee966a476b09e86fa0bedb42f8ce21d214a0d31d3c64819bc4bce"
   license "MIT"
 
@@ -11,22 +11,22 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.0/scripts/build_local.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/build_local.rb"
     sha256 "c84e45b20d9b76161e9fad2202661107e0415d99c370579a58bff11aa227e8ce"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.0/scripts/build_flutter.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/build_flutter.rb"
     sha256 "ea12166c431a73805a33505751ae84d127030000b69b203c7698cfca85ce27dd"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.0/scripts/inspect_ipa.rb"
-    sha256 "7ab57770cf5e864856a4a4be5a075c558a3b1ecb23d49307a6557c768a117dca"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/inspect_ipa.rb"
+    sha256 "b38164725958e7b53cc6823da22f61facc77938884356183bc78a7644d47c787"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.0/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/release.rb"
     sha256 "3cc7fc32a81d1ea538c00b0b4dbdbf4ee72515515bae8d923a3c991842591057"
   end
 
@@ -53,7 +53,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.2.0"
+      export REPO_REF="v2.2.1"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"
