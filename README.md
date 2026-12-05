@@ -455,6 +455,7 @@ The tests use temporary projects and action doubles. If fastlane is installed, t
 xship init /path/to/app
 xship build /path/to/ios-app
 xship flutter /path/to/flutter-app --export-method app-store --build-number 42
+xship inspect ./build/MyApp.ipa --forbid-host dev.example.com
 xship testflight /path/to/app
 xship metadata /path/to/app --screenshots
 xship submit /path/to/app --version 2.0.0 --build-number 42

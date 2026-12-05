@@ -27,8 +27,9 @@
 |---|---|---|---|---|
 | 查看当前版本 | `xship --version` | 不需要 | 不需要 | 输出当前 `xship` 版本号 |
 | 打开操作手册 | `xship docs` | 不需要 | 不需要 | 默认浏览器打开本手册 |
-| 原生 iOS 打本地包 | `xship build` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 构建并导出本地 IPA |
-| Flutter 独立打 IPA | `xship flutter` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 通过 `flutter build ipa` 导出 IPA（CI 友好） |
+| 原生 iOS 打本地包 | `xship build` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 构建并导出本地 IPA，完成后自动展示版本与域名核对表 |
+| Flutter 独立打 IPA | `xship flutter` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 通过 `flutter build ipa` 导出 IPA，完成后自动展示核对表 |
+| 验包（版本/签名/域名） | `xship inspect <xxx.ipa>` | 不需要 | 不需要 | 解析 IPA 版本、签名、环境及内置域名/接口地址，支持 CI 护栏 |
 | 初始化发布模板 | `xship init "/项目目录"` | 这是初始化动作 | 初始化时不需要 | 写入 `fastlane/` 发布配置模板 |
 | 上传 TestFlight | `xship testflight` | 需要 | 需要 | 构建 App Store 包并上传 |
 | 上传描述／截图 | `xship metadata` | 需要 | 需要 | 更新线上素材，不上传 IPA |
@@ -327,8 +328,9 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 | `--version` / `-v` | 打印当前 `xship` 版本号 |
 | `docs` | `--url`（只输出文档链接）、`--help` |
 | `init` | `--force`、`--project`、`--workspace`、`--scheme`、`--app-name`、`--skip-generate-env` |
-| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--dry-run` |
-| `flutter` | `--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--dry-run` |
+| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--no-inspect`、`--dry-run` |
+| `flutter` | `--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--no-inspect`、`--dry-run` |
+| `inspect` | `--forbid-host HOST`（命中则失败）、`--expect-host HOST`（缺失则失败）、`--all-domains`、`--json` |
 | `testflight` | `--app-identifier`、`--scheme`、`--project`、`--workspace`、`--configuration`、`--version`、`--build-number`、`--changelog`、`--groups`、`--testers`、`--external`、`--wait`／`--no-wait`、`--non-interactive`、`--dry-run` |
 | `metadata` | `--app-identifier`、`--metadata`／`--no-metadata`、`--screenshots`／`--no-screenshots`、`--non-interactive`、`--dry-run` |
 | `submit` | 必填 `--version` 和 `--build-number`；可选 `--app-identifier`、`--metadata`、`--screenshots`、`--automatic-release`、`--non-interactive`、`--dry-run` |

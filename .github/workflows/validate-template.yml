@@ -28,6 +28,7 @@ jobs:
         run: |
           ruby -c scripts/build_local.rb
           ruby -c scripts/build_flutter.rb
+          ruby -c scripts/inspect_ipa.rb
           ruby -c scripts/release.rb
           ruby -c ios-newapp-template/fastlane/Fastfile
           ruby -c ios-newapp-template/fastlane/Appfile

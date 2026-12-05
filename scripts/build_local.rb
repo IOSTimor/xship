@@ -14,7 +14,7 @@ class LocalIpaBuilder
   EXPORT_METHODS = %w[development ad-hoc enterprise app-store].freeze
 
   def initialize(argv)
-    @options = { configuration: 'Release', export_method: 'development', interactive: true, provisioning_updates: true }
+    @options = { configuration: 'Release', export_method: 'development', interactive: true, provisioning_updates: true, inspect: true }
     @parser = OptionParser.new do |parser|
       parser.banner = "Usage: #{ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')} build [PROJECT_DIRECTORY] [options]"
       parser.separator 'Automatically find an iOS app and export a local IPA. Directory defaults to the current directory.'
@@ -27,6 +27,7 @@ class LocalIpaBuilder
       parser.on('--output-dir PATH', 'Output directory (default: PROJECT_DIRECTORY/build)') { |value| @options[:output_dir] = value }
       parser.on('--non-interactive', 'Fail on ambiguity instead of prompting') { @options[:interactive] = false }
       parser.on('--no-provisioning-updates', 'Do not let Xcode refresh automatic signing assets') { @options[:provisioning_updates] = false }
+      parser.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
       parser.on('--dry-run', 'Inspect Xcode and print the plan without installing tools or building') { @options[:dry_run] = true }
       parser.on('-h', '--help', 'Show help') { puts parser; return }
     end
@@ -284,6 +285,17 @@ class LocalIpaBuilder
     raise Error, "fastlane completed but did not produce #{ipa}" unless File.file?(ipa)
 
     puts "IPA generated: #{ipa}"
+    run_ipa_inspect(ipa) if @options[:inspect]
+  end
+
+  def run_ipa_inspect(ipa_path)
+    inspector = File.join(__dir__, 'inspect_ipa.rb')
+    return unless File.file?(inspector)
+    return unless File.binread(ipa_path, 2) == 'PK'
+
+    system('ruby', inspector, ipa_path)
+  rescue StandardError => e
+    warn "Warning: IPA inspect skipped: #{e.message}"
   end
 end
 

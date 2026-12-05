@@ -20,6 +20,7 @@ class FlutterIpaBuilder
       clean: false,
       skip_pub_get: false,
       fvm: false,
+      inspect: true,
       dry_run: false
     }
     name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
@@ -47,6 +48,7 @@ class FlutterIpaBuilder
       options.on('--xcode VERSION_OR_PATH', 'Select Xcode by version (e.g. 26, 27.2) or .app path via DEVELOPER_DIR') { |value| @options[:xcode] = value }
       options.on('--clean', 'Run `flutter clean` before building') { @options[:clean] = true }
       options.on('--skip-pub-get', 'Skip `flutter pub get` before building') { @options[:skip_pub_get] = true }
+      options.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
       options.on('--dry-run', 'Validate project and print the build commands without running Flutter') { @options[:dry_run] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
     end
@@ -207,6 +209,17 @@ class FlutterIpaBuilder
     destination = File.join(@output_dir, File.basename(source))
     FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
     puts "IPA exported: #{destination}"
+    run_ipa_inspect(destination) if @options[:inspect]
+  end
+
+  def run_ipa_inspect(ipa_path)
+    inspector = File.join(__dir__, 'inspect_ipa.rb')
+    return unless File.file?(inspector)
+    return unless File.binread(ipa_path, 2) == 'PK'
+
+    system('ruby', inspector, ipa_path)
+  rescue StandardError => e
+    warn "Warning: IPA inspect skipped: #{e.message}"
   end
 end
 

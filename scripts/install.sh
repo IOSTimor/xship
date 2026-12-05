@@ -57,6 +57,7 @@ case "${1:-}" in
   init) MODE=install; shift ;;
   build) MODE=build; shift ;;
   flutter) MODE=flutter; shift ;;
+  inspect) MODE=inspect; shift ;;
   testflight|metadata|submit) MODE=release; RELEASE_COMMAND=$1; shift ;;
 esac
 
@@ -68,6 +69,8 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
     exec ruby "$SOURCE_DIR/build_local.rb" "$@"
   elif [[ "$MODE" == "flutter" && -f "$SOURCE_DIR/build_flutter.rb" ]]; then
     exec ruby "$SOURCE_DIR/build_flutter.rb" "$@"
+  elif [[ "$MODE" == "inspect" && -f "$SOURCE_DIR/inspect_ipa.rb" ]]; then
+    exec ruby "$SOURCE_DIR/inspect_ipa.rb" "$@"
   elif [[ "$MODE" == "release" && -f "$SOURCE_DIR/release.rb" ]]; then
     exec ruby "$SOURCE_DIR/release.rb" "$RELEASE_COMMAND" "$@"
   fi
@@ -83,6 +86,7 @@ if [[ "$TARGET_DIR" == "--help" || "$TARGET_DIR" == "-h" ]]; then
   echo "Docs: ${SCRIPT_NAME} docs [--url]"
   echo "Build: ${SCRIPT_NAME} build [PROJECT_DIRECTORY] [options]"
   echo "Flutter: ${SCRIPT_NAME} flutter [PROJECT_DIRECTORY] [options]"
+  echo "Inspect: ${SCRIPT_NAME} inspect <IPA_PATH> [options]"
   echo "Release: ${SCRIPT_NAME} testflight|metadata|submit [PROJECT_DIRECTORY] [options]"
   echo "Use ${SCRIPT_NAME} COMMAND --help for command-specific options."
   echo "Options: --force --project PATH --workspace PATH --scheme NAME --app-name NAME --skip-generate-env"
@@ -158,6 +162,12 @@ elif [[ "$MODE" == "flutter" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/build_flutter.rb" "$@"
+elif [[ "$MODE" == "inspect" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/inspect_ipa.rb" ]]; then
+    echo "This version does not include the IPA inspector" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/inspect_ipa.rb" "$@"
 elif [[ "$MODE" == "release" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/release.rb" ]]; then
     echo "This template version does not include release subcommands" >&2
