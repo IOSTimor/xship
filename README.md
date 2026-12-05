@@ -58,7 +58,7 @@ xship flutter /path/to/your/flutter-app \
   --output-dir ./build/ipa
 ```
 
-Supports `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
+Supports `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--xcode 26|27|/Applications/Xcode.app`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
 
 ### Quick Start
 

@@ -44,6 +44,7 @@ class FlutterIpaBuilder
       end
       options.on('--flutter-bin PATH', 'Path to a specific flutter executable') { |value| @options[:flutter_bin] = value }
       options.on('--fvm', 'Run Flutter through `fvm flutter`') { @options[:fvm] = true }
+      options.on('--xcode VERSION_OR_PATH', 'Select Xcode by version (e.g. 26, 27.2) or .app path via DEVELOPER_DIR') { |value| @options[:xcode] = value }
       options.on('--clean', 'Run `flutter clean` before building') { @options[:clean] = true }
       options.on('--skip-pub-get', 'Skip `flutter pub get` before building') { @options[:skip_pub_get] = true }
       options.on('--dry-run', 'Validate project and print the build commands without running Flutter') { @options[:dry_run] = true }
@@ -60,10 +61,40 @@ class FlutterIpaBuilder
     @root = File.expand_path(arguments.first || '.')
     validate_project!
     validate_options!
+    @developer_dir = resolve_developer_dir(@options[:xcode]) if @options[:xcode]
     run
   end
 
   private
+
+  def resolve_developer_dir(selector)
+    raise Error, 'Empty value for --xcode' if selector.to_s.strip.empty?
+
+    if selector.include?(File::SEPARATOR) || selector.end_with?('.app')
+      expanded = File.expand_path(selector)
+      candidate = File.directory?(File.join(expanded, 'Contents', 'Developer')) ? File.join(expanded, 'Contents', 'Developer') : expanded
+      raise Error, "Xcode developer directory not found: #{selector}" unless File.directory?(candidate) && File.basename(candidate) == 'Developer'
+      return candidate
+    end
+
+    apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
+    apps = Dir.glob(File.join(apps_dir, 'Xcode*.app')).select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }.sort
+    token = selector.strip.downcase
+    exact = apps.select do |app|
+      base = File.basename(app, '.app').downcase
+      base == token || %W[xcode-#{token} xcode_#{token} xcode\ #{token} xcode#{token}].include?(base)
+    end
+    matches = exact.empty? ? apps.select { |app| File.basename(app, '.app').downcase.match?(/\Axcode[-_ ]?#{Regexp.escape(token)}(?:\.|\z)/) } : exact
+    if matches.empty?
+      available = apps.empty? ? 'none' : apps.map { |app| File.basename(app) }.join(', ')
+      raise Error, "No Xcode matching '#{selector}' found in #{apps_dir} (available: #{available})"
+    end
+    if matches.length > 1
+      raise Error, "Multiple Xcode versions match '#{selector}': #{matches.map { |app| File.basename(app) }.join(', ')}. Specify a more exact version."
+    end
+
+    File.join(matches.first, 'Contents', 'Developer')
+  end
 
   def executable(name)
     if name.include?(File::SEPARATOR)
@@ -143,6 +174,7 @@ class FlutterIpaBuilder
 
     puts "Project: #{@root}"
     puts "Flutter: #{prefix.shelljoin}"
+    puts "Xcode: #{@developer_dir}" if @developer_dir
     puts "Output: #{@output_dir}"
     commands.each_with_index do |command, index|
       puts "Step #{index + 1}: #{command.shelljoin}"
@@ -153,8 +185,9 @@ class FlutterIpaBuilder
       return
     end
 
+    child_env = @developer_dir ? { 'DEVELOPER_DIR' => @developer_dir } : {}
     commands.each do |command|
-      ok = system(*command, chdir: @root)
+      ok = system(child_env, *command, chdir: @root)
       next if ok
 
       code = $? ? $?.exitstatus : 1

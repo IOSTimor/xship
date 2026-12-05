@@ -61,7 +61,7 @@ args=sys.argv[1:]
 options=dict(arg.split(':',1) for arg in args[2:])
 plist=plistlib.loads(Path(options['export_options']).read_bytes())
 Path(os.environ['FASTLANE_CAPTURE']).write_text(json.dumps({'args':args, 'plist':plist, 'cwd':os.getcwd(),
- 'bundle':os.environ.get('BUNDLE_GEMFILE'), 'gym':os.environ.get('GYM_EXPORT_OPTIONS')}))
+ 'bundle':os.environ.get('BUNDLE_GEMFILE'), 'gym':os.environ.get('GYM_EXPORT_OPTIONS'), 'developer_dir':os.environ.get('DEVELOPER_DIR')}))
 if os.environ.get('FAIL_BUILD'): sys.exit(65)
 if not os.environ.get('MISSING_IPA'):
  output=Path(options['output_directory'])/options['output_name']
@@ -251,6 +251,16 @@ if not os.environ.get('MISSING_IPA'):
             result=self.run_builder(*args)
             self.assertNotEqual(result.returncode,0)
             self.assertFalse(self.capture.exists())
+
+    def test_xcode_option_selects_developer_dir(self):
+        apps=self.root/'Apps'
+        xcode26=apps/'Xcode-26.3.app/Contents/Developer'
+        xcode26.mkdir(parents=True)
+        env=dict(self.env,XSHIP_XCODE_APPS_DIR=str(apps))
+        result=self.run_builder('--non-interactive','--xcode','26',env=env)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn(f'Xcode: {xcode26}',result.stdout)
+        self.assertEqual(json.loads(self.capture.read_text())['developer_dir'],str(xcode26))
 
 
 if __name__=='__main__':

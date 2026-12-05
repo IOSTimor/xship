@@ -22,6 +22,7 @@ class LocalIpaBuilder
       parser.on('--workspace PATH', 'Use a specific .xcworkspace') { |value| @options[:workspace] = value }
       parser.on('--scheme NAME', 'Use a specific application scheme') { |value| @options[:scheme] = value }
       parser.on('--configuration NAME', 'Build configuration (default: Release)') { |value| @options[:configuration] = value }
+      parser.on('--xcode VERSION_OR_PATH', 'Select Xcode by version (e.g. 26, 27.2) or .app path via DEVELOPER_DIR') { |value| @options[:xcode] = value }
       parser.on('--export-method METHOD', EXPORT_METHODS, 'development, ad-hoc, enterprise or app-store (always exports locally)') { |value| @options[:export_method] = value }
       parser.on('--output-dir PATH', 'Output directory (default: PROJECT_DIRECTORY/build)') { |value| @options[:output_dir] = value }
       parser.on('--non-interactive', 'Fail on ambiguity instead of prompting') { @options[:interactive] = false }
@@ -39,10 +40,40 @@ class LocalIpaBuilder
       @options[File.extname(@root) == '.xcworkspace' ? :workspace : :project] = @root
       @root = File.dirname(@root)
     end
+    @developer_dir = resolve_developer_dir(@options[:xcode]) if @options[:xcode]
     run
   end
 
   private
+
+  def resolve_developer_dir(selector)
+    raise Error, 'Empty value for --xcode' if selector.to_s.strip.empty?
+
+    if selector.include?(File::SEPARATOR) || selector.end_with?('.app')
+      expanded = File.expand_path(selector)
+      candidate = File.directory?(File.join(expanded, 'Contents', 'Developer')) ? File.join(expanded, 'Contents', 'Developer') : expanded
+      raise Error, "Xcode developer directory not found: #{selector}" unless File.directory?(candidate) && File.basename(candidate) == 'Developer'
+      return candidate
+    end
+
+    apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
+    apps = Dir.glob(File.join(apps_dir, 'Xcode*.app')).select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }.sort
+    token = selector.strip.downcase
+    exact = apps.select do |app|
+      base = File.basename(app, '.app').downcase
+      base == token || %W[xcode-#{token} xcode_#{token} xcode\ #{token} xcode#{token}].include?(base)
+    end
+    matches = exact.empty? ? apps.select { |app| File.basename(app, '.app').downcase.match?(/\Axcode[-_ ]?#{Regexp.escape(token)}(?:\.|\z)/) } : exact
+    if matches.empty?
+      available = apps.empty? ? 'none' : apps.map { |app| File.basename(app) }.join(', ')
+      raise Error, "No Xcode matching '#{selector}' found in #{apps_dir} (available: #{available})"
+    end
+    if matches.length > 1
+      raise Error, "Multiple Xcode versions match '#{selector}': #{matches.map { |app| File.basename(app) }.join(', ')}. Specify a more exact version."
+    end
+
+    File.join(matches.first, 'Contents', 'Developer')
+  end
 
   def executable(name)
     ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).map { |directory| File.join(directory, name) }
@@ -50,7 +81,8 @@ class LocalIpaBuilder
   end
 
   def capture_json(command)
-    stdout, stderr, status = Open3.capture3(*command, chdir: @root)
+    env = @developer_dir ? { 'DEVELOPER_DIR' => @developer_dir } : {}
+    stdout, stderr, status = Open3.capture3(env, *command, chdir: @root)
     unless status.success?
       detail = stderr.lines.last(8).join.strip
       raise Error, "Xcode inspection failed: #{command.shelljoin}\n#{detail}"
@@ -222,6 +254,7 @@ class LocalIpaBuilder
     output = File.expand_path(@options[:output_dir] || 'build', @root)
     name = @scheme.gsub(%r{[/\\]}, '-') + '-' + Time.now.strftime('%Y%m%d-%H%M%S') + '.ipa'
     puts "Project: #{@container}\nScheme: #{@scheme}\nConfiguration: #{@options[:configuration]}"
+    puts "Xcode: #{@developer_dir}" if @developer_dir
     puts "Signing: #{options['signingStyle'] || 'from Xcode'}; team: #{options['teamID'] || 'from signing profile'}"
     puts "Export: #{options['method']} (local file)\nIPA: #{File.join(output, name)}"
     if @options[:dry_run]
@@ -243,6 +276,7 @@ class LocalIpaBuilder
       end
       environment = ENV.keys.select { |key| key.start_with?('GYM_', 'BUNDLE_') }.each_with_object({}) { |key, clean| clean[key] = nil }
       environment.merge!('RUBYOPT' => nil, 'FASTLANE_SKIP_UPDATE_CHECK' => '1', 'FASTLANE_OPT_OUT_USAGE' => '1')
+      environment['DEVELOPER_DIR'] = @developer_dir if @developer_dir
       success = system(environment, *arguments, chdir: temporary)
       raise Error, 'IPA export failed. Review the Xcode/fastlane error above; check signing and project dependencies.' unless success
     end

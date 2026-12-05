@@ -27,7 +27,7 @@ class FlutterBuilderTests(unittest.TestCase):
 from pathlib import Path
 args = sys.argv[1:]
 with Path(os.environ['FLUTTER_CALLS']).open('a') as f:
-    f.write(json.dumps({'args': args, 'cwd': os.getcwd()}) + '\\n')
+    f.write(json.dumps({'args': args, 'cwd': os.getcwd(), 'developer_dir': os.environ.get('DEVELOPER_DIR')}) + '\\n')
 if os.environ.get('FAIL_STEP') and args and args[0] == os.environ['FAIL_STEP']:
     sys.exit(2)
 if args[:2] == ['build', 'ipa'] and not os.environ.get('MISSING_IPA'):
@@ -158,6 +158,27 @@ if args[:3] == ['flutter', 'build', 'ipa']:
         result = self.run_cli(env=dict(self.env, MISSING_IPA='1'))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('no .ipa file was found', result.stderr)
+
+    def test_xcode_selector_sets_developer_dir_without_touching_global_select(self):
+        apps_dir = self.root / 'Applications'
+        xcode26 = apps_dir / 'Xcode-26.3.app/Contents/Developer'
+        xcode27 = apps_dir / 'Xcode-27.2.app/Contents/Developer'
+        xcode26.mkdir(parents=True)
+        xcode27.mkdir(parents=True)
+        env = dict(self.env, XSHIP_XCODE_APPS_DIR=str(apps_dir))
+
+        result = self.run_cli('--xcode', '26', '--skip-pub-get', env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f'Xcode: {xcode26}', result.stdout)
+        self.assertEqual(self.recorded_calls()[-1]['developer_dir'], str(xcode26))
+
+        result = self.run_cli('--xcode', str(apps_dir / 'Xcode-27.2.app'), '--skip-pub-get', env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.recorded_calls()[-1]['developer_dir'], str(xcode27))
+
+        result = self.run_cli('--xcode', '99', env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No Xcode matching '99'", result.stderr)
 
 
 if __name__ == '__main__':
