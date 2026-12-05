@@ -5,6 +5,11 @@ set -euo pipefail
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_NAME=${SCRIPT_NAME_OVERRIDE:-$SCRIPT_NAME}
 
+if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then
+  echo "${SCRIPT_NAME} ${REPO_REF:-dev}"
+  exit 0
+fi
+
 # Documentation is available without a project, Ruby, Xcode or repository download.
 if [[ "${1:-}" == "docs" ]]; then
   shift
@@ -74,6 +79,7 @@ if [[ "$MODE" != "install" && -z "$TARGET_DIR" ]]; then
 fi
 if [[ "$TARGET_DIR" == "--help" || "$TARGET_DIR" == "-h" ]]; then
   echo "Usage: ${SCRIPT_NAME} init /path/to/your/ios-project [options]"
+  echo "Version: ${SCRIPT_NAME} --version|-v"
   echo "Docs: ${SCRIPT_NAME} docs [--url]"
   echo "Build: ${SCRIPT_NAME} build [PROJECT_DIRECTORY] [options]"
   echo "Flutter: ${SCRIPT_NAME} flutter [PROJECT_DIRECTORY] [options]"

@@ -1,9 +1,9 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.0/scripts/install.sh"
-  version "2.1.0"
-  sha256 "cc1f80bdc18374fb0c5128f7cb0d99d40662b6f46f4393d790b818cc9747ee30"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.1/scripts/install.sh"
+  version "2.1.1"
+  sha256 "9e2457894f459299976400cdfdc153bccf06a8e8b97a04cba25e7f2c98e95050"
   license "MIT"
 
   depends_on "bash"
@@ -11,17 +11,17 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.0/scripts/build_local.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.1/scripts/build_local.rb"
     sha256 "0c912b0999b9b238528d535148470f1943de867482e168d3480e56117a6755fe"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.0/scripts/build_flutter.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.1/scripts/build_flutter.rb"
     sha256 "b2f971cfe1147ac5349ec14fe3e7fbe3bd9bf070be69a14dc28ec60d4fee6198"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.0/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.1.1/scripts/release.rb"
     sha256 "3cc7fc32a81d1ea538c00b0b4dbdbf4ee72515515bae8d923a3c991842591057"
   end
 
@@ -44,7 +44,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.1.0"
+      export REPO_REF="v2.1.1"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"
@@ -55,6 +55,7 @@ class Xship < Formula
     output = shell_output("#{bin}/xship 2>&1", 1)
     assert_match "Usage:", output
     assert_match "Usage: xship", shell_output("#{bin}/xship --help")
+    assert_match "xship v", shell_output("#{bin}/xship --version")
     assert_match "Usage: xship build", shell_output("#{bin}/xship build --help")
     assert_match "Usage: xship flutter", shell_output("#{bin}/xship flutter --help")
     %w[testflight metadata submit].each do |command|
