@@ -36,6 +36,8 @@ check_for_updates() {
   done
 
   local cache_file="${XSHIP_UPDATE_CACHE_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/xship/latest_version}"
+  local cache_ttl="${XSHIP_UPDATE_CACHE_TTL:-86400}"
+  [[ "$cache_ttl" =~ ^[0-9]+$ ]] || cache_ttl=86400
   local now
   now=$(date +%s)
   local latest=""
@@ -48,7 +50,16 @@ check_for_updates() {
     } < "$cache_file"
   fi
 
-  if [[ ! "$cached_at" =~ ^[0-9]+$ ]] || (( now - cached_at >= 86400 )) || [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  local need_refresh=0
+  if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then
+    need_refresh=1
+  elif [[ ! "$cached_at" =~ ^[0-9]+$ ]] || (( now - cached_at >= cache_ttl )) || [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    need_refresh=1
+  elif version_gt "$current" "$latest"; then
+    need_refresh=1
+  fi
+
+  if (( need_refresh == 1 )); then
     if command -v curl >/dev/null 2>&1; then
       local owner="${REPO_OWNER:-IOSTimor}"
       local repo="${REPO_NAME:-xship}"

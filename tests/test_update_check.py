@@ -147,6 +147,39 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertIn('New version of xship available: v2.3.0 -> v2.3.3', hlp.stderr)
         self.assertIn('Usage: xship <COMMAND>', hlp.stdout)
 
+    def test_stale_lower_cache_and_version_flag_refresh_from_remote(self):
+        tags_file = self.root / 'tags.json'
+        tags_file.write_text('[{"name":"v2.4.2"},{"name":"v2.4.1"}]', encoding='utf-8')
+        mock_env = dict(self.env, REPO_REF='v2.3.3', XSHIP_UPDATE_CHECK_URL=tags_file.as_uri())
+
+        # Cache contains a version lower than current (v2.3.2 < v2.3.3) -> must refresh
+        self.write_cache('v2.3.2')
+        res = subprocess.run(
+            ['bash', str(INSTALLER), 'flutter', str(self.flutter_dir), '--dry-run'],
+            cwd=self.root,
+            env=mock_env,
+            input='n\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('New version of xship available: v2.3.3 -> v2.4.2', res.stderr)
+
+        # --version refreshes even when fresh cache equals current version
+        self.write_cache('v2.3.3')
+        ver = subprocess.run(
+            ['bash', str(INSTALLER), '--version'],
+            cwd=self.root,
+            env=mock_env,
+            input='n\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(ver.returncode, 0, ver.stdout + ver.stderr)
+        self.assertIn('New version of xship available: v2.3.3 -> v2.4.2', ver.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
