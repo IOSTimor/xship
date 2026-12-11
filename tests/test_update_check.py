@@ -118,6 +118,35 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertEqual(non_int.returncode, 0, non_int.stdout + non_int.stderr)
         self.assertNotIn('New version of xship available', non_int.stderr)
 
+    def test_version_and_help_also_prompt_for_updates(self):
+        self.write_cache('v2.3.3')
+
+        ver = subprocess.run(
+            ['bash', str(INSTALLER), '--version'],
+            cwd=self.root,
+            env=self.env,
+            input='n\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(ver.returncode, 0, ver.stdout + ver.stderr)
+        self.assertIn('New version of xship available: v2.3.0 -> v2.3.3', ver.stderr)
+        self.assertEqual(ver.stdout.strip(), 'xship v2.3.0')
+
+        hlp = subprocess.run(
+            ['bash', str(INSTALLER), '--help'],
+            cwd=self.root,
+            env=self.env,
+            input='n\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(hlp.returncode, 0, hlp.stdout + hlp.stderr)
+        self.assertIn('New version of xship available: v2.3.0 -> v2.3.3', hlp.stderr)
+        self.assertIn('Usage: xship <COMMAND>', hlp.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

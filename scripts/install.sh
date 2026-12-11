@@ -5,52 +5,6 @@ set -euo pipefail
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_NAME=${SCRIPT_NAME_OVERRIDE:-$SCRIPT_NAME}
 
-if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then
-  echo "${SCRIPT_NAME} ${REPO_REF:-dev}"
-  exit 0
-fi
-
-# Documentation is available without a project, Ruby, Xcode or repository download.
-if [[ "${1:-}" == "docs" ]]; then
-  shift
-  DOCS_URL="https://github.com/IOSTimor/xship/blob/main/docs/user_guide.md"
-  if [[ $# -gt 1 ]]; then
-    echo "Usage: ${SCRIPT_NAME} docs [--url|--help]" >&2
-    exit 1
-  fi
-  case "${1:-}" in
-    --url)
-      printf '%s\n' "$DOCS_URL"
-      exit 0
-      ;;
-    -h|--help)
-      echo "Usage: ${SCRIPT_NAME} docs [--url]"
-      echo "Open the user guide in your default browser; --url prints the link only."
-      exit 0
-      ;;
-    '') ;;
-    *)
-      echo "Unknown docs option: $1" >&2
-      echo "Usage: ${SCRIPT_NAME} docs [--url|--help]" >&2
-      exit 1
-      ;;
-  esac
-  printf '%s\n' "$DOCS_URL"
-  if command -v open >/dev/null 2>&1; then
-    DOCS_OPENER=open
-  elif command -v xdg-open >/dev/null 2>&1; then
-    DOCS_OPENER=xdg-open
-  else
-    echo "No browser opener found. Open the URL above or use '${SCRIPT_NAME} docs --url'." >&2
-    exit 1
-  fi
-  if ! "$DOCS_OPENER" "$DOCS_URL"; then
-    echo "Could not open the browser. Open the URL above manually." >&2
-    exit 1
-  fi
-  exit 0
-fi
-
 version_gt() {
   local a=${1#v}
   local b=${2#v}
@@ -71,10 +25,13 @@ check_for_updates() {
   if [[ "${XSHIP_FORCE_UPDATE_CHECK:-0}" != "1" ]] && ! [[ -t 0 && -t 1 ]]; then
     return 0
   fi
+  if [[ "${1:-}" == "docs" && "${2:-}" == "--url" ]]; then
+    return 0
+  fi
   local arg
   for arg in "$@"; do
     case "$arg" in
-      -h|--help|--json|--non-interactive) return 0 ;;
+      --json|--non-interactive) return 0 ;;
     esac
   done
 
@@ -139,6 +96,52 @@ check_for_updates() {
 }
 
 check_for_updates "$@"
+
+if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then
+  echo "${SCRIPT_NAME} ${REPO_REF:-dev}"
+  exit 0
+fi
+
+# Documentation is available without a project, Ruby, Xcode or repository download.
+if [[ "${1:-}" == "docs" ]]; then
+  shift
+  DOCS_URL="https://github.com/IOSTimor/xship/blob/main/docs/user_guide.md"
+  if [[ $# -gt 1 ]]; then
+    echo "Usage: ${SCRIPT_NAME} docs [--url|--help]" >&2
+    exit 1
+  fi
+  case "${1:-}" in
+    --url)
+      printf '%s\n' "$DOCS_URL"
+      exit 0
+      ;;
+    -h|--help)
+      echo "Usage: ${SCRIPT_NAME} docs [--url]"
+      echo "Open the user guide in your default browser; --url prints the link only."
+      exit 0
+      ;;
+    '') ;;
+    *)
+      echo "Unknown docs option: $1" >&2
+      echo "Usage: ${SCRIPT_NAME} docs [--url|--help]" >&2
+      exit 1
+      ;;
+  esac
+  printf '%s\n' "$DOCS_URL"
+  if command -v open >/dev/null 2>&1; then
+    DOCS_OPENER=open
+  elif command -v xdg-open >/dev/null 2>&1; then
+    DOCS_OPENER=xdg-open
+  else
+    echo "No browser opener found. Open the URL above or use '${SCRIPT_NAME} docs --url'." >&2
+    exit 1
+  fi
+  if ! "$DOCS_OPENER" "$DOCS_URL"; then
+    echo "Could not open the browser. Open the URL above manually." >&2
+    exit 1
+  fi
+  exit 0
+fi
 
 MODE=install
 RELEASE_COMMAND=""
