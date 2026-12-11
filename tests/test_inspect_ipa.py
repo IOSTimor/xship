@@ -155,6 +155,36 @@ class InspectIpaTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Usage: xship inspect', result.stdout)
 
+    def test_apk_inspect_diff_and_ios_store_warnings(self):
+        ios_json = self.run_inspect(self.ipa, '--json')
+        self.assertEqual(ios_json.returncode, 0, ios_json.stderr)
+        ios_data = json.loads(ios_json.stdout)
+        self.assertTrue(any('PrivacyInfo.xcprivacy' in w for w in ios_data['warnings']))
+
+        apk = self.root / 'DemoAndroid.apk'
+        with zipfile.ZipFile(apk, 'w') as zf:
+            zf.writestr(
+                'AndroidManifest.xml',
+                '<manifest package="com.example.android" versionName="1.3.0" versionCode="22" usesCleartextTraffic="true"/>',
+            )
+            zf.writestr('assets/config.json', '{"api":"https://api.prod.mycorp.com/v1","dev":"https://dev-api.mycorp.com"}')
+        apk_res = self.run_inspect(apk, '--json')
+        self.assertEqual(apk_res.returncode, 0, apk_res.stderr)
+        apk_data = json.loads(apk_res.stdout)
+        self.assertEqual(apk_data['type'], 'apk')
+        self.assertEqual(apk_data['package_name'], 'com.example.android')
+        self.assertIn('api.prod.mycorp.com', apk_data['domains'])
+        self.assertTrue(any('usesCleartextTraffic' in w for w in apk_data['warnings']))
+
+        ipa_v2 = self.root / 'DemoShipV2.ipa'
+        with zipfile.ZipFile(ipa_v2, 'w') as zf:
+            zf.writestr('Payload/DemoShip.app/Info.plist', INFO_PLIST)
+            zf.writestr('Payload/DemoShip.app/new_asset.bin', b'Z' * 8192)
+        diff_res = self.run_inspect('--diff', self.ipa, ipa_v2, '--json')
+        self.assertEqual(diff_res.returncode, 0, diff_res.stderr)
+        diff_data = json.loads(diff_res.stdout)
+        self.assertTrue(any(item['path'].endswith('new_asset.bin') for item in diff_data['top_growth']))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

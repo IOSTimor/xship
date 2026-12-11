@@ -19,6 +19,7 @@ class FlutterBuilderTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.app = self.root / 'Flutter App'
         (self.app / 'ios').mkdir(parents=True)
+        (self.app / 'android').mkdir(parents=True)
         (self.app / 'pubspec.yaml').write_text('name: flutter_app\n')
         self.bin = self.root / 'bin'
         self.bin.mkdir()
@@ -34,6 +35,18 @@ if args[:2] == ['build', 'ipa'] and not os.environ.get('MISSING_IPA'):
     ipa = Path.cwd() / 'build/ios/ipa/Runner.ipa'
     ipa.parent.mkdir(parents=True, exist_ok=True)
     ipa.write_bytes(b'fixture flutter ipa')
+if args[:2] == ['build', 'apk'] and not os.environ.get('MISSING_APK'):
+    apk_dir = Path.cwd() / 'build/app/outputs/flutter-apk'
+    apk_dir.mkdir(parents=True, exist_ok=True)
+    if '--split-per-abi' in args:
+        (apk_dir / 'app-armeabi-v7a-release.apk').write_bytes(b'fixture apk v7a')
+        (apk_dir / 'app-arm64-v8a-release.apk').write_bytes(b'fixture apk v8a')
+    else:
+        (apk_dir / 'app-release.apk').write_bytes(b'fixture flutter apk')
+if args[:2] == ['build', 'appbundle']:
+    aab = Path.cwd() / 'build/app/outputs/bundle/release/app-release.aab'
+    aab.parent.mkdir(parents=True, exist_ok=True)
+    aab.write_bytes(b'fixture flutter aab')
 ''')
         self.executable('fvm', '''import json, os, sys
 from pathlib import Path
@@ -218,6 +231,63 @@ if args[:3] == ['flutter', 'build', 'ipa']:
         )
         self.assertEqual(non_int.returncode, 0, non_int.stdout + non_int.stderr)
         self.assertNotIn('Multiple Xcode versions found:', non_int.stdout)
+
+    def test_android_apk_and_appbundle_builds(self):
+        # Android-only project without ios/ succeeds and skips Xcode prompt
+        android_only = self.root / 'AndroidOnlyApp'
+        (android_only / 'android').mkdir(parents=True)
+        (android_only / 'pubspec.yaml').write_text('name: android_only\n')
+
+        res = self.run_cli(
+            str(android_only), '--platform', 'android', '--flavor', 'qa',
+            '--build-name', '1.5.0', '--build-number', '9', '--skip-pub-get',
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        exported_apk = android_only / 'build/apk/app-release.apk'
+        self.assertTrue(exported_apk.is_file())
+        calls = self.recorded_calls()
+        self.assertEqual(calls[-1]['args'][:3], ['build', 'apk', '--release'])
+        self.assertIn('--flavor', calls[-1]['args'])
+        self.assertIn('--build-name=1.5.0', calls[-1]['args'])
+        self.assertIsNone(calls[-1]['developer_dir'])
+
+        # Split-per-abi exports multiple APKs
+        split_out = self.root / 'split-apks'
+        split_res = self.run_cli(
+            str(android_only), '--platform', 'android', '--split-per-abi',
+            '--skip-pub-get', '--output-dir', str(split_out),
+        )
+        self.assertEqual(split_res.returncode, 0, split_res.stdout + split_res.stderr)
+        self.assertTrue((split_out / 'app-armeabi-v7a-release.apk').is_file())
+        self.assertTrue((split_out / 'app-arm64-v8a-release.apk').is_file())
+
+        # AppBundle format exports .aab and rejects --pgyer
+        aab_bad = self.run_cli(
+            str(android_only), '--platform', 'android', '--android-format', 'appbundle',
+            '--pgyer', '--dry-run', env=dict(self.env, PGYER_API_KEY='k'),
+        )
+        self.assertNotEqual(aab_bad.returncode, 0)
+        self.assertIn('Cannot upload an Android App Bundle (.aab) to Pgyer', aab_bad.stderr)
+
+        aab_res = self.run_cli(
+            str(android_only), '--platform', 'android', '--android-format', 'appbundle', '--skip-pub-get',
+        )
+        self.assertEqual(aab_res.returncode, 0, aab_res.stdout + aab_res.stderr)
+        self.assertTrue((android_only / 'build/appbundle/app-release.aab').is_file())
+
+    def test_dual_platform_all_builds_both_ipa_and_apk(self):
+        out_dir = self.root / 'dual-out'
+        res = self.run_cli(
+            '--platform', 'all', '--export-method', 'ad-hoc',
+            '--skip-pub-get', '--output-dir', str(out_dir),
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertTrue((out_dir / 'Runner.ipa').is_file())
+        self.assertTrue((out_dir / 'app-release.apk').is_file())
+        calls = self.recorded_calls()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]['args'][:3], ['build', 'ipa', '--release'])
+        self.assertEqual(calls[1]['args'][:3], ['build', 'apk', '--release'])
 
 
 if __name__ == '__main__':

@@ -45,37 +45,57 @@ The helper prefers an app workspace, reads real schemes and signing settings fro
 
 Preview discovery with `--dry-run`. See [the complete one-command guide](docs/one_command_ipa.md). With Homebrew, use `xship build /path/to/your/ios-project` directly; Ruby, fastlane and the builder are installed together.
 
-### Standalone Flutter IPA CI command (v2.0.0+)
+### Standalone Flutter iOS / Android CI command (v2.0.0+)
 
-Build a Flutter iOS IPA independently without Fastlane or `.env`:
+Build Flutter iOS (`.ipa`) and/or Android (`.apk` / `.aab`) packages independently without Fastlane or `.env`:
 
 ```bash
 xship flutter /path/to/your/flutter-app \
-  --export-method app-store \
+  --platform all \
+  --export-method ad-hoc \
   --flavor prod \
   --build-name 2.0.0 \
   --build-number 42 \
-  --output-dir ./build/ipa
+  --output-dir ./build/artifacts
 ```
 
-Supports `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--xcode 26|27|/Applications/Xcode.app`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
+Supports `--platform ios|android|all`, `--android-format apk|appbundle`, `--split-per-abi`, `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--xcode 26|27|/Applications/Xcode.app`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
 
-### Upload IPA to Pgyer (蒲公英)
+### Upload IPA / APK to Pgyer (蒲公英) & Notifications
 
-Upload an existing IPA with streaming progress via Pgyer API v2, or append `--pgyer` to `xship build` / `xship flutter` to build and upload in one command:
+Upload an existing `.ipa` or `.apk` with streaming progress via Pgyer API v2, or append `--pgyer` to `xship build` / `xship android` / `xship flutter` to build, upload, and notify Feishu / Bark in one command:
 
 ```bash
-export PGYER_API_KEY="your_pgyer_api_key"
+export PGYER_API_KEY="work:key1,personal:key2"   # single key or comma-separated multiple keys
+export XSHIP_FEISHU_WEBHOOK="https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
+export XSHIP_FEISHU_SECRET="optional_feishu_secret"
+export XSHIP_BARK_URL="https://api.day.app/your_device_key"
 
-# Upload an existing IPA
+# Upload an existing IPA or Android APK
 xship pgyer ./build/MyApp.ipa --desc "QA build"
+xship pgyer ./build/app-release.apk --desc "Android QA build"
 
-# Build and upload directly (iOS or Flutter)
-xship build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "QA build"
-xship flutter /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "QA build"
+# Build and upload directly (iOS, Android, or dual-platform Flutter)
+xship build /path/to/ios-app --export-method ad-hoc --pgyer --pgyer-desc "QA build"
+xship android /path/to/android-app --variant Release --pgyer --pgyer-desc "Android QA"
+xship flutter /path/to/flutter-app --platform all --export-method ad-hoc --pgyer --pgyer-desc "QA build"
 ```
 
-API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fastlane/.env`. Supports `--install-type` (`1`/public, `2`/password, `3`/invite), `--password`, `--channel`, `--no-wait`, and `--dry-run`.
+API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fastlane/.env`. Supports `--install-type`, `--password`, `--channel`, `--notify`, `--bark`, `--feishu-secret`, `--no-notify`, `--no-wait`, and `--dry-run`.
+
+### Inspect Packages & Environment Doctor
+
+```bash
+# Inspect IPA or APK (version, signing, embedded domains, iOS store warnings)
+xship inspect ./build/MyApp.ipa --forbid-host dev.example.com
+xship inspect ./build/app-release.apk
+
+# Compare package sizes and top growing files
+xship inspect --diff ./old.ipa ./new.ipa
+
+# Check local Xcode, signing profiles expiration, Flutter/Android SDK, Pgyer & notify config
+xship doctor
+```
 
 ### Quick Start
 
@@ -283,22 +303,41 @@ bash scripts/install.sh build /你的/iOS项目目录
 
 添加 `--dry-run` 可先查看识别结果。详见[一键打包说明](docs/one_command_ipa.md)。Homebrew v1.3.1 起可直接执行 `xship build /你的/iOS项目目录`，Ruby、fastlane 和打包脚本会一并安装。
 
-### 打包上传到蒲公英（Pgyer）
+### 打包上传到蒲公英（Pgyer）与自动推送通知
 
-支持通过蒲公英 API v2 单独上传已有 IPA，或在 `xship build` / `xship flutter` 后直接加 `--pgyer` 一键打包上传，终端实时显示上传进度条与下载短链：
+支持通过蒲公英 API v2 单独上传已有 IPA / APK，或在 `xship build` / `xship android` / `xship flutter` 后加 `--pgyer` 一键打包上传，终端实时显示上传进度条与下载短链，并可选自动推送 **飞书群机器人（支持 Secret 签名校验）** 或 **Bark（iOS 锁屏推送，点击直达下载页）**：
 
 ```bash
-export PGYER_API_KEY="你的蒲公英API_KEY"
+export PGYER_API_KEY="公司:key1,个人:key2"   # 单个 key 不询问，多个逗号分隔时自动交互选择
+export XSHIP_FEISHU_WEBHOOK="https://open.feishu.cn/open-apis/bot/v2/hook/你的hook"
+export XSHIP_FEISHU_SECRET="可选签名Secret"
+export XSHIP_BARK_URL="https://api.day.app/你的DeviceKey"
 
-# 单独上传已有 IPA
+# 单独上传已有 IPA 或 Android APK
 xship pgyer ./build/MyApp.ipa --desc "修复登录问题"
+xship pgyer ./build/app-release.apk --desc "Android 测试包"
 
-# 原生 iOS / Flutter 一键打包并上传
+# 原生 iOS / 原生 Android / Flutter 双端一键打包并上传
 xship build /你的/iOS项目目录 --export-method ad-hoc --pgyer --pgyer-desc "测试包"
-xship flutter /你的/Flutter项目目录 --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+xship android /你的/Android项目目录 --variant Release --pgyer --pgyer-desc "Android 测试包"
+xship flutter /你的/Flutter项目目录 --platform all --export-method ad-hoc --pgyer --pgyer-desc "双端测试包"
 ```
 
-认证读取优先级：`--pgyer-api-key` > 环境变量 `PGYER_API_KEY` > 项目 `fastlane/.env` 中的 `PGYER_API_KEY`。支持 `--install-type`（`1` 公开 / `2` 密码安装 / `3` 邀请安装）、`--password`、`--channel`、`--no-wait` 和 `--dry-run`。
+认证读取优先级：`--pgyer-api-key` > 环境变量 `PGYER_API_KEY` > 项目 `fastlane/.env`。支持 `--install-type`、`--password`、`--channel`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--no-wait` 和 `--dry-run`。
+
+### 验包、体积对比与环境体检
+
+```bash
+# 验包（支持 .ipa / .apk，含 iOS 上架雷区检测与 CI 域名护栏）
+xship inspect ./build/MyApp.ipa --forbid-host dev.example.com
+xship inspect ./build/app-release.apk
+
+# 双包体积对比（定位体积增长 Top 文件）
+xship inspect --diff ./old.ipa ./new.ipa
+
+# 环境一键体检（Xcode / 签名证书 / Profile 过期预警 / Flutter / Android / 配置）
+xship doctor
+```
 
 ### 快速开始
 

@@ -40,17 +40,17 @@ class PgyerUploadTests(unittest.TestCase):
     def test_help_and_top_level_usage(self):
         top = self.run_cli('--help')
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn('xship pgyer <IPA_PATH> [options]', top.stdout)
+        self.assertIn('xship pgyer <IPA_OR_APK_PATH> [options]', top.stdout)
 
         sub = self.run_cli('pgyer', '--help')
         self.assertEqual(sub.returncode, 0, sub.stderr)
-        self.assertIn('Usage: xship pgyer <IPA_PATH> [options]', sub.stdout)
+        self.assertIn('Usage: xship pgyer <IPA_OR_APK_PATH> [options]', sub.stdout)
         self.assertIn('--api-key', sub.stdout)
 
     def test_validation_errors(self):
         missing_ipa = self.run_cli('pgyer', str(self.root / 'missing.ipa'), '--api-key', 'secret-key', '--dry-run')
         self.assertNotEqual(missing_ipa.returncode, 0)
-        self.assertIn('IPA file not found', missing_ipa.stderr)
+        self.assertIn('Package file not found', missing_ipa.stderr)
 
         missing_key = self.run_cli('pgyer', str(self.ipa), '--dry-run')
         self.assertNotEqual(missing_key.returncode, 0)
@@ -68,7 +68,13 @@ class PgyerUploadTests(unittest.TestCase):
         empty_ipa.write_bytes(b'')
         empty_res = self.run_cli('pgyer', str(empty_ipa), '--api-key', 'secret-key', '--dry-run')
         self.assertNotEqual(empty_res.returncode, 0)
-        self.assertIn('IPA file is empty', empty_res.stderr)
+        self.assertIn('Package file is empty', empty_res.stderr)
+
+        bad_ext = self.root / 'app.aab'
+        bad_ext.write_bytes(b'PK\x03\x04dummy')
+        ext_res = self.run_cli('pgyer', str(bad_ext), '--api-key', 'secret-key', '--dry-run')
+        self.assertNotEqual(ext_res.returncode, 0)
+        self.assertIn('Unsupported package file', ext_res.stderr)
 
         bad_url = self.run_cli('pgyer', str(self.ipa), '--api-key', 'secret-key', '--api-base', 'ftp://invalid.example')
         self.assertNotEqual(bad_url.returncode, 0)
@@ -403,6 +409,67 @@ class PgyerUploadTests(unittest.TestCase):
         )
         self.assertNotEqual(non_int.returncode, 0)
         self.assertIn('Multiple Pgyer API keys found', non_int.stderr)
+
+    def test_apk_upload_auto_detects_android_build_type(self):
+        apk = self.root / 'app-release.apk'
+        apk.write_bytes(b'PK\x03\x04' + (b'B' * 2048))
+        record_file = self.root / 'apk_requests.json'
+        harness = self.root / 'run_mocked_apk_upload.rb'
+        harness.write_text(textwrap.dedent(f'''\
+            require 'json'
+            require 'net/http'
+            require {str(UPLOADER)!r}
+
+            $recorded = []
+            FakeResponse = Struct.new(:code, :body)
+
+            class Net::HTTP
+              def request(req, body = nil, &block)
+                payload = req.body_stream ? req.body_stream.read : req.body.to_s
+                $recorded << {{ 'path' => req.path, 'body' => payload.byteslice(0, 400).force_encoding('UTF-8').scrub }}
+                File.write({str(record_file)!r}, JSON.pretty_generate($recorded))
+                if req.path.start_with?('/apiv2/app/getCOSToken')
+                  FakeResponse.new('200', JSON.generate({{
+                    code: 0,
+                    data: {{
+                      endpoint: 'https://cos.mock.pgyer.com/upload',
+                      key: 'apkkey123',
+                      params: {{ 'key' => 'apkkey123' }}
+                    }}
+                  }}))
+                elsif @address == 'cos.mock.pgyer.com'
+                  FakeResponse.new('204', '')
+                else
+                  FakeResponse.new('200', JSON.generate({{
+                    code: 0,
+                    data: {{
+                      buildName: 'DemoAndroid',
+                      buildVersion: '1.0.0',
+                      buildBuildVersion: '10',
+                      buildShortcutUrl: 'demoandroid'
+                    }}
+                  }}))
+                end
+              end
+            end
+
+            PgyerUploader.new(ARGV)
+        '''), encoding='utf-8')
+
+        res = subprocess.run(
+            ['ruby', str(harness), str(apk), '--api-key', 'android-key', '--desc', 'Android QA'],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('(0.00 MB, android)', res.stdout)
+        self.assertIn('Download URL: https://www.pgyer.com/demoandroid', res.stdout)
+        recorded = json.loads(record_file.read_text(encoding='utf-8'))
+        self.assertIn('buildType=android', recorded[0]['body'])
+        self.assertIn('filename="app-release.apk"', recorded[1]['body'])
 
 
 if __name__ == '__main__':

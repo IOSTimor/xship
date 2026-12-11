@@ -4,7 +4,7 @@
 
 随时执行 `xship docs` 在默认浏览器打开本手册；`xship docs --url` 只输出网址，适合远程终端或 CI。
 
-`xship` 是本项目提供的统一命令行工具，用于原生 iOS / Flutter 本地打 IPA、上传 TestFlight、更新元数据截图及提交 App Store 审核。
+`xship` 是本项目提供的统一命令行工具，用于原生 iOS / Android / Flutter 打包导出（IPA / APK / AAB）、验包与体积对比、上传蒲公英（含飞书/Bark 推送通知）、环境体检，以及 TestFlight / App Store 发布与提审。
 
 ## 目录
 
@@ -14,6 +14,7 @@
 - [4. 原生 iOS 本地打 IPA（无需 API 认证）](#4-原生-ios-本地打-ipa无需-api-认证)
 - [5. Flutter 独立打包 CI 命令（无需 Fastlane）](#5-flutter-独立打包-ci-命令无需-fastlane)
   - [5.1 上传到蒲公英（Pgyer）](#51-上传到蒲公英pgyer)
+  - [5.2 原生 Android 打包与环境体检](#52-原生-android-打包与环境体检)
 - [6. 发布前的一次性配置](#6-发布前的一次性配置)
 - [7. 上传 TestFlight](#7-上传-testflight)
 - [8. 上传描述和截图](#8-上传描述和截图)
@@ -29,9 +30,11 @@
 | 查看当前版本 | `xship --version` | 不需要 | 不需要 | 输出当前 `xship` 版本号 |
 | 打开操作手册 | `xship docs` | 不需要 | 不需要 | 默认浏览器打开本手册 |
 | 原生 iOS 打本地包 | `xship build` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 构建并导出本地 IPA，完成后自动展示版本与域名核对表 |
-| Flutter 独立打 IPA | `xship flutter` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 通过 `flutter build ipa` 导出 IPA，完成后自动展示核对表 |
-| 验包（版本/签名/域名） | `xship inspect <xxx.ipa>` | 不需要 | 不需要 | 解析 IPA 版本、签名、环境及内置域名/接口地址，支持 CI 护栏 |
-| 上传蒲公英（内测分发） | `xship pgyer <xxx.ipa>` 或 `build/flutter --pgyer` | 不需要 | 不需要 Apple Key；需 `PGYER_API_KEY` | 通过蒲公英 API v2 流式上传 IPA（带实时进度条），输出下载短链与二维码 |
+| 原生 Android 打包 | `xship android` | 不需要 | 不需要 | 调用 Gradle（`./gradlew`）导出 APK / AAB，支持自动验包与上传蒲公英 |
+| Flutter 独立打 IPA / APK | `xship flutter` | 不需要 | 不需要 Apple Key；iOS 仍需 Xcode 签名 | 支持 `--platform ios|android|all`，导出 IPA/APK/AAB 并可选上传蒲公英 |
+| 验包 / 体积对比 | `xship inspect <ipa\|apk>` | 不需要 | 不需要 | 解析 IPA/APK 版本、签名、域名、上架雷区；`--diff` 对比双包体积变化 |
+| 上传蒲公英 + 推送通知 | `xship pgyer <ipa\|apk>` 或 `--pgyer` | 不需要 | 不需要 Apple Key；需 `PGYER_API_KEY` | 流式上传 IPA/APK（带进度条），可选自动推送飞书群 / Bark iOS 锁屏通知 |
+| 环境一键体检 | `xship doctor` | 不需要 | 不需要 | 一键检查 Xcode、签名证书、Profile 过期预警、Flutter/Android/蒲公英与通知配置 |
 | 初始化发布模板 | `xship init "/项目目录"` | 这是初始化动作 | 初始化时不需要 | 写入 `fastlane/` 发布配置模板 |
 | 上传 TestFlight | `xship testflight` | 需要 | 需要 | 构建 App Store 包并上传 |
 | 上传描述／截图 | `xship metadata` | 需要 | 需要 | 更新线上素材，不上传 IPA |
@@ -137,19 +140,27 @@ xship build "/path/to/app" --export-method ad-hoc --output-dir artifacts/ipa
 
 ## 5. Flutter 独立打包 CI 命令（无需 Fastlane）
 
-`xship flutter` 是专门为 Flutter 项目设计的独立打包命令，直接调用官方 `flutter build ipa --release`，**不需要初始化 `fastlane/`，也不需要 `.env`**。
+`xship flutter` 是专门为 Flutter 项目设计的独立打包命令，支持单端或双端构建（`--platform ios|android|all`），调用官方 `flutter build ipa` / `flutter build apk` / `flutter build appbundle`，**不需要初始化 `fastlane/`，也不需要 `.env`**。
 
 ### 基本用法
 
 ```bash
+# 默认打 iOS IPA
 xship flutter "/path/to/flutter-app"
+
+# 打 Android APK（自动跳过 Xcode 选择与 iOS 校验）
+xship flutter "/path/to/flutter-app" --platform android
+
+# 一键双端打包（iOS IPA + Android APK）
+xship flutter "/path/to/flutter-app" --platform all --export-method ad-hoc
 ```
 
 ### CI / 生产环境完整示例
 
 ```bash
 xship flutter "/path/to/flutter-app" \
-  --export-method app-store \
+  --platform all \
+  --export-method ad-hoc \
   --flavor prod \
   --target lib/main_prod.dart \
   --build-name 2.1.0 \
@@ -157,14 +168,17 @@ xship flutter "/path/to/flutter-app" \
   --dart-define API_ENV=prod \
   --dart-define-from-file env/prod.json \
   --xcode 26 \
-  --output-dir ./build/ipa
+  --output-dir ./build/artifacts
 ```
 
 ### 常用开关
 
-- `--export-method`：`development`（默认）、`ad-hoc`、`enterprise`、`app-store`
-- `--export-options-plist PATH`：使用自定义 `ExportOptions.plist`（与 `--export-method` 二选一）
-- `--xcode VERSION_OR_PATH`：按版本号（如 `26`、`27.2`）或 `.app` 路径指定 Xcode
+- `--platform`：`ios`（默认）、`android`、`all`／`both`（双端）
+- `--android-format`：`apk`（默认，适配蒲公英与直接安装）、`appbundle`（`.aab`，Google Play）
+- `--split-per-abi`：按 CPU 架构拆分多个 Android APK（仅 `--android-format apk` 支持）
+- `--export-method`：iOS 导出方式，可选 `development`（默认）、`ad-hoc`、`enterprise`、`app-store`
+- `--export-options-plist PATH`：使用自定义 iOS `ExportOptions.plist`（与 `--export-method` 二选一）
+- `--xcode VERSION_OR_PATH`：按版本号（如 `26`、`27.2`）或 `.app` 路径指定 Xcode（多 Xcode 交互式终端自动询问）
 - `--fvm` / `--flutter-bin PATH`：通过 `fvm flutter` 或指定 Flutter 路径执行
 - `--clean` / `--skip-pub-get`：控制构建前是否执行 `flutter clean` 或跳过 `flutter pub get`
 - `--dry-run`：仅校验项目并打印即将执行的全部命令，不实际构建
@@ -182,7 +196,7 @@ xship flutter "/path/to/flutter-app" \
 
 ### 5.1 上传到蒲公英（Pgyer）
 
-无需初始化 Fastlane 模板，支持 **单独上传已有 IPA** 或在 `build` / `flutter` 时 **一键打包并上传**，终端实时展示上传进度条、下载短链和二维码链接。
+无需初始化 Fastlane 模板，支持 **单独上传已有 IPA 或 Android APK**，或在 `build` / `flutter` 时 **一键单端或双端打包并上传**，终端实时展示上传进度条、下载短链和二维码链接。
 
 **1）配置蒲公英 API Key（API v2，仅需一个 Key）**
 
@@ -202,8 +216,9 @@ xship flutter "/path/to/flutter-app" \
 **2）常用操作命令**
 
 ```bash
-# 单独上传已有 IPA
+# 单独上传已有 IPA 或 Android APK
 xship pgyer ./build/MyApp.ipa --desc "修复登录闪退，优化首页加载"
+xship pgyer ./build/app-release.apk --desc "Android 测试包"
 
 # 设置密码安装 / 指定渠道
 xship pgyer ./build/MyApp.ipa --desc "内部测试包" --install-type password --password 1234 --channel qa-team
@@ -211,8 +226,9 @@ xship pgyer ./build/MyApp.ipa --desc "内部测试包" --install-type password -
 # 原生 iOS 一键打包并上传蒲公英（注意参数是 --pgyer-desc）
 xship build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "测试包"
 
-# Flutter 一键打包并上传蒲公英
-xship flutter /path/to/flutter-app --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+# Flutter 单端（iOS / Android）或双端一键打包并上传蒲公英
+xship flutter /path/to/flutter-app --platform android --pgyer --pgyer-desc "Android 测试包"
+xship flutter /path/to/flutter-app --platform all --export-method ad-hoc --pgyer --pgyer-desc "双端测试包"
 
 # 仅校验参数与 API Key 是否就绪（不实际打包/上传）
 xship pgyer ./build/MyApp.ipa --dry-run
@@ -220,6 +236,40 @@ xship build /path/to/app --export-method ad-hoc --pgyer --dry-run
 ```
 
 > 说明：蒲公英内测分发需使用 `ad-hoc`、`enterprise` 或 `development` 导出方式；传入 `--export-method app-store --pgyer` 会在编译前直接拦截报错。
+
+**3）上传后自动通知（飞书群机器人 / Bark iOS 锁屏推送）**
+
+支持通过环境变量、`fastlane/.env` 或命令行参数自动推送（上传失败不会发通知；通知失败仅警告不影响主流程）：
+
+```bash
+# 飞书群自定义机器人（可选配合 Secret 签名校验）
+export XSHIP_FEISHU_WEBHOOK="https://open.feishu.cn/open-apis/bot/v2/hook/你的hook"
+export XSHIP_FEISHU_SECRET="你的签名Secret"
+
+# Bark（iOS 锁屏推送，点开通知直达蒲公英下载页；支持逗号分隔多台设备）
+export XSHIP_BARK_URL="https://api.day.app/你的DeviceKey"
+
+# 也可通过命令行临时指定
+xship pgyer ./build/MyApp.ipa --desc "QA" --bark "https://api.day.app/你的DeviceKey"
+xship build /path/to/app --export-method ad-hoc --pgyer --notify "https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
+```
+
+### 5.2 原生 Android 打包与环境体检
+
+```bash
+# 原生 Android Gradle 打包并上传蒲公英
+xship android /path/to/android-app --variant Release --pgyer --pgyer-desc "Android 测试包"
+
+# 输出 Google Play App Bundle (.aab)
+xship android /path/to/android-app --format appbundle --output-dir ./dist
+
+# 验包与体积对比（支持 .ipa / .apk 及 iOS 上架雷区检测）
+xship inspect ./build/app-release.apk
+xship inspect --diff ./old.ipa ./new.ipa
+
+# 环境一键体检（支持 --json / --warn-days 30 / --strict）
+xship doctor
+```
 
 ## 6. 发布前的一次性配置
 
@@ -373,10 +423,12 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 | `--version` / `-v` | 打印当前 `xship` 版本号 |
 | `docs` | `--url`（只输出文档链接）、`--help` |
 | `init` | `--force`、`--project`、`--workspace`、`--scheme`、`--app-name`、`--skip-generate-env` |
-| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--no-inspect`、`--pgyer`、`--pgyer-api-key`、`--pgyer-desc`、`--pgyer-install-type`、`--pgyer-password`、`--pgyer-channel`、`--no-pgyer-wait`、`--dry-run` |
-| `flutter` | `--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--non-interactive`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--no-inspect`、`--pgyer`、`--pgyer-api-key`、`--pgyer-desc`、`--pgyer-install-type`、`--pgyer-password`、`--pgyer-channel`、`--no-pgyer-wait`、`--dry-run` |
-| `inspect` | `--forbid-host HOST`（命中则失败）、`--expect-host HOST`（缺失则失败）、`--all-domains`、`--json` |
-| `pgyer` | `--api-key`／`--pgyer-api-key`、`--project-dir`、`--desc`／`--pgyer-desc`、`--install-type`（`1`/`public`、`2`/`password`、`3`/`invite`）、`--password`、`--channel`、`--poll-timeout`、`--poll-interval`、`--wait`／`--no-wait`、`--dry-run` |
+| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--no-inspect`、`--pgyer`、`--pgyer-api-key`、`--pgyer-desc`、`--pgyer-install-type`、`--pgyer-password`、`--pgyer-channel`、`--no-pgyer-wait`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--dry-run` |
+| `android` | `--format`（`apk`、`appbundle`）、`--variant`（默认 `Release`）、`--module`（默认 `app`）、`--task`、`--clean`、`--gradle-arg`、`--output-dir`、`--no-inspect`、`--pgyer*`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--non-interactive`、`--dry-run` |
+| `flutter` | `--platform`（`ios`、`android`、`all`/`both`）、`--android-format`（`apk`、`appbundle`）、`--split-per-abi`、`--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--non-interactive`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--no-inspect`、`--pgyer*`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--dry-run` |
+| `inspect` | 支持 `.ipa` / `.apk`；`--diff <OLD> <NEW>`（双包体积对比）、`--forbid-host HOST`、`--expect-host HOST`、`--all-domains`、`--verbose`、`--json` |
+| `pgyer` | 支持 `.ipa` / `.apk`；`--api-key`／`--pgyer-api-key`、`--build-type`（`ios`、`android`）、`--project-dir`、`--desc`／`--pgyer-desc`、`--install-type`、`--password`、`--channel`、`--poll-timeout`、`--poll-interval`、`--wait`／`--no-wait`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--non-interactive`、`--dry-run` |
+| `doctor` | `--warn-days DAYS`（Profile 过期预警天数，默认 30）、`--strict`（有警告则非零退出）、`--json` |
 | `testflight` | `--app-identifier`、`--scheme`、`--project`、`--workspace`、`--configuration`、`--version`、`--build-number`、`--changelog`、`--groups`、`--testers`、`--external`、`--wait`／`--no-wait`、`--non-interactive`、`--dry-run` |
 | `metadata` | `--app-identifier`、`--metadata`／`--no-metadata`、`--screenshots`／`--no-screenshots`、`--non-interactive`、`--dry-run` |
 | `submit` | 必填 `--version` 和 `--build-number`；可选 `--app-identifier`、`--metadata`、`--screenshots`、`--automatic-release`、`--non-interactive`、`--dry-run` |

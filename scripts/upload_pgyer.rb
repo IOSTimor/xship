@@ -15,6 +15,11 @@ class PgyerUploader
   DEFAULT_POLL_TIMEOUT = 180
   DEFAULT_POLL_INTERVAL = 3
   PROCESSING_CODES = [1246, 1247].freeze
+  BUILD_TYPES = %w[ios android].freeze
+  EXTENSION_BUILD_TYPES = {
+    '.ipa' => 'ios',
+    '.apk' => 'android'
+  }.freeze
   INSTALL_TYPES = {
     '1' => '1',
     'public' => '1',
@@ -355,6 +360,24 @@ class PgyerUploader
     normalized
   end
 
+  def self.detect_build_type(file_path, explicit_type: nil)
+    if present?(explicit_type)
+      normalized = explicit_type.to_s.strip.downcase
+      unless BUILD_TYPES.include?(normalized)
+        raise Error, "Invalid build type '#{explicit_type}'. Use ios or android."
+      end
+      return normalized
+    end
+
+    ext = File.extname(file_path.to_s).downcase
+    detected = EXTENSION_BUILD_TYPES[ext]
+    unless detected
+      raise Error, "Unsupported package file '#{File.basename(file_path.to_s)}'. Pgyer supports .ipa (iOS) and .apk (Android) files."
+    end
+
+    detected
+  end
+
   def self.present?(value)
     !value.nil? && !value.to_s.strip.empty?
   end
@@ -389,6 +412,7 @@ class PgyerUploader
     @options = {
       api_key: nil,
       project_dir: nil,
+      build_type: nil,
       desc: nil,
       install_type: nil,
       password: nil,
@@ -398,15 +422,22 @@ class PgyerUploader
       poll_interval: DEFAULT_POLL_INTERVAL,
       wait: true,
       interactive: true,
+      notify: [],
+      bark: [],
+      feishu_secret: nil,
+      notify_enabled: true,
       dry_run: false
     }
 
     name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
     parser = OptionParser.new do |options|
-      options.banner = "Usage: #{name} pgyer <IPA_PATH> [options]"
-      options.separator 'Upload an iOS IPA file to Pgyer (蒲公英) via API v2 with streaming upload progress.'
+      options.banner = "Usage: #{name} pgyer <IPA_OR_APK_PATH> [options]"
+      options.separator 'Upload an iOS (.ipa) or Android (.apk) package to Pgyer (蒲公英) via API v2 with streaming progress.'
       options.on('--api-key KEY', '--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') do |value|
         @options[:api_key] = value
+      end
+      options.on('--build-type TYPE', BUILD_TYPES, 'Override Pgyer buildType: ios or android (auto-detected from .ipa/.apk)') do |value|
+        @options[:build_type] = value
       end
       options.on('--project-dir PATH', 'Project directory used to locate fastlane/.env') do |value|
         @options[:project_dir] = value
@@ -442,7 +473,19 @@ class PgyerUploader
       options.on('--non-interactive', 'Fail instead of prompting when multiple API keys are configured') do
         @options[:interactive] = false
       end
-      options.on('--dry-run', 'Validate IPA, options, and API key without uploading') do
+      options.on('--notify URL', 'Send Feishu or Bark notification after upload (repeatable or comma-separated)') do |value|
+        @options[:notify] << value
+      end
+      options.on('--bark URL_OR_KEY', 'Send Bark iOS push notification after upload (repeatable or comma-separated)') do |value|
+        @options[:bark] << value
+      end
+      options.on('--feishu-secret SECRET', 'Feishu custom bot signing secret (or XSHIP_FEISHU_SECRET)') do |value|
+        @options[:feishu_secret] = value
+      end
+      options.on('--no-notify', 'Disable automatic notifications even if XSHIP_NOTIFY_URL/XSHIP_BARK_URL is set') do
+        @options[:notify_enabled] = false
+      end
+      options.on('--dry-run', 'Validate package (.ipa/.apk), options, and API key without uploading') do
         @options[:dry_run] = true
       end
       options.on('-h', '--help', 'Show help') do
@@ -456,20 +499,27 @@ class PgyerUploader
       options.separator '    PGYER_INSTALL_TYPE  Default install type (1/2/3 or public/password/invite)'
       options.separator '    PGYER_PASSWORD      Default install password when install-type is 2/password'
       options.separator '    PGYER_CHANNEL       Default channel shortcut'
+      options.separator '    XSHIP_NOTIFY_URL    Feishu webhook / Bark URL (comma-separated, fallback: fastlane/.env)'
+      options.separator '    XSHIP_FEISHU_SECRET Feishu custom bot signing secret (optional)'
+      options.separator '    XSHIP_BARK_URL      Bark push URL or DeviceKey (comma-separated)'
       options.separator ''
       options.separator 'Examples:'
       options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA build\""
+      options.separator "    #{name} pgyer ./build/app-release.apk --desc \"Android QA build\""
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA\" --bark \"https://api.day.app/your_key\""
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA\" --notify \"https://open.feishu.cn/open-apis/bot/v2/hook/xxx\""
       options.separator "    #{name} pgyer ./build/MyApp.ipa --install-type password --password 1234"
       options.separator "    #{name} pgyer ./build/MyApp.ipa --dry-run"
     end
 
     arguments = parser.parse(argv)
-    raise Error, "Missing IPA path. Usage: #{name} pgyer <IPA_PATH> [options]" if arguments.empty?
-    raise Error, 'Specify only one IPA path' if arguments.length > 1
+    raise Error, "Missing package path. Usage: #{name} pgyer <IPA_OR_APK_PATH> [options]" if arguments.empty?
+    raise Error, 'Specify only one package path' if arguments.length > 1
 
     @ipa_path = File.expand_path(arguments.first)
-    raise Error, "IPA file not found: #{@ipa_path}" unless File.file?(@ipa_path)
-    raise Error, "IPA file is empty: #{@ipa_path}" if File.size(@ipa_path).zero?
+    raise Error, "Package file not found: #{@ipa_path}" unless File.file?(@ipa_path)
+    raise Error, "Package file is empty: #{@ipa_path}" if File.size(@ipa_path).zero?
+    @build_type = self.class.detect_build_type(@ipa_path, explicit_type: @options[:build_type])
 
     run
   end
@@ -494,13 +544,18 @@ class PgyerUploader
     file_name = File.basename(@ipa_path)
     file_size = File.size(@ipa_path)
     key_info = validated[:api_key_label] ? "#{validated[:api_key_label]}, via #{validated[:api_key_source]}" : "via #{validated[:api_key_source]}"
+    notify_targets, feishu_secret = resolve_notifications
 
     puts "Pgyer Upload"
-    puts "IPA: #{@ipa_path} (#{format('%.2f', file_size.to_f / (1024 * 1024))} MB)"
+    puts "File: #{@ipa_path} (#{format('%.2f', file_size.to_f / (1024 * 1024))} MB, #{@build_type})"
     puts "API Key: (set #{key_info})"
     puts "Install Type: #{install_type}"
     puts "Channel: #{channel}" if self.class.present?(channel)
     puts "Description: #{desc}" if self.class.present?(desc)
+    if notify_targets.any?
+      summary = notify_targets.map { |t| "#{t[:channel]}(#{XshipNotifier.mask_url(t[:url])})" }.join(', ')
+      puts "Notify: #{summary}#{self.class.present?(feishu_secret) ? ' [feishu-signed]' : ''}"
+    end
 
     if @options[:dry_run]
       puts 'Dry run complete. No network requests or upload performed.'
@@ -529,18 +584,63 @@ class PgyerUploader
     unless @options[:wait] && self.class.present?(build_key)
       puts 'Upload finished. Skipped waiting for Pgyer build processing.'
       puts "Build Key: #{build_key}" if self.class.present?(build_key)
+      send_notifications(
+        targets: notify_targets,
+        feishu_secret: feishu_secret,
+        info: {
+          app_name: File.basename(@ipa_path, File.extname(@ipa_path)),
+          platform: @build_type,
+          desc: desc,
+          password: password,
+          download_url: self.class.present?(build_key) ? "https://www.pgyer.com/#{build_key}" : nil
+        }
+      )
       return
     end
 
     info = poll_build_info(api_key: api_key, build_key: build_key)
-    print_result(info, build_key)
+    result = print_result(info, build_key)
+    send_notifications(
+      targets: notify_targets,
+      feishu_secret: feishu_secret,
+      info: result.merge(platform: @build_type, desc: desc, password: password)
+    )
+  end
+
+  def resolve_notifications
+    return [[], nil] unless @options[:notify_enabled]
+
+    notifier_path = File.join(__dir__, 'notify.rb')
+    return [[], nil] unless File.file?(notifier_path)
+
+    require notifier_path
+    targets = XshipNotifier.resolve_targets(
+      cli_notify: @options[:notify],
+      cli_bark: @options[:bark],
+      project_dir: @options[:project_dir],
+      package_path: @ipa_path
+    )
+    secret = XshipNotifier.resolve_feishu_secret(
+      cli_secret: @options[:feishu_secret],
+      project_dir: @options[:project_dir],
+      package_path: @ipa_path
+    )
+    [targets, secret]
+  rescue XshipNotifier::Error => e
+    raise Error, e.message
+  end
+
+  def send_notifications(targets:, feishu_secret:, info:)
+    return if targets.nil? || targets.empty?
+
+    XshipNotifier.send_all(targets: targets, info: info, feishu_secret: feishu_secret)
   end
 
   def request_cos_token(api_key:, install_type:, password:, desc:, channel:)
     uri = build_uri('/apiv2/app/getCOSToken')
     form = {
       '_api_key' => api_key,
-      'buildType' => 'ios',
+      'buildType' => @build_type,
       'buildInstallType' => install_type
     }
     form['buildPassword'] = password if self.class.present?(password)
@@ -624,18 +724,29 @@ class PgyerUploader
     qr_url = info['buildQRCodeURL']
     build_key = info['buildKey'] || fallback_build_key
 
+    download_url =
+      if self.class.present?(shortcut)
+        "https://www.pgyer.com/#{shortcut}"
+      elsif self.class.present?(build_key)
+        "https://www.pgyer.com/#{build_key}"
+      end
+
     puts 'Pgyer upload succeeded!'
     puts "App: #{name}" if self.class.present?(name)
     if self.class.present?(version)
       version_line = self.class.present?(build_version) ? "#{version} (#{build_version})" : version
       puts "Version: #{version_line}"
     end
-    if self.class.present?(shortcut)
-      puts "Download URL: https://www.pgyer.com/#{shortcut}"
-    elsif self.class.present?(build_key)
-      puts "Download URL: https://www.pgyer.com/#{build_key}"
-    end
+    puts "Download URL: #{download_url}" if self.class.present?(download_url)
     puts "QR Code: #{qr_url}" if self.class.present?(qr_url)
+
+    {
+      app_name: name,
+      version: version,
+      build_version: build_version,
+      download_url: download_url,
+      qr_url: qr_url
+    }
   end
 
   def build_uri(path)

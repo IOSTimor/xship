@@ -5,9 +5,12 @@ set -euo pipefail
 FORMULA_PATH=${FORMULA_PATH:-Formula/xship.rb}
 INSTALL_SCRIPT_PATH=${INSTALL_SCRIPT_PATH:-scripts/install.sh}
 BUILDER_SCRIPT_PATH=${BUILDER_SCRIPT_PATH:-scripts/build_local.rb}
+ANDROID_BUILDER_SCRIPT_PATH=${ANDROID_BUILDER_SCRIPT_PATH:-scripts/build_android.rb}
 FLUTTER_BUILDER_SCRIPT_PATH=${FLUTTER_BUILDER_SCRIPT_PATH:-scripts/build_flutter.rb}
 INSPECTOR_SCRIPT_PATH=${INSPECTOR_SCRIPT_PATH:-scripts/inspect_ipa.rb}
 PGYER_SCRIPT_PATH=${PGYER_SCRIPT_PATH:-scripts/upload_pgyer.rb}
+NOTIFIER_SCRIPT_PATH=${NOTIFIER_SCRIPT_PATH:-scripts/notify.rb}
+DOCTOR_SCRIPT_PATH=${DOCTOR_SCRIPT_PATH:-scripts/doctor.rb}
 RELEASE_SCRIPT_PATH=${RELEASE_SCRIPT_PATH:-scripts/release.rb}
 REPO_OWNER=${REPO_OWNER:-IOSTimor}
 REPO_NAME=${REPO_NAME:-xship}
@@ -29,7 +32,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
+for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$ANDROID_BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$NOTIFIER_SCRIPT_PATH" "$DOCTOR_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
   if [[ ! -f "$required_file" ]]; then
     echo "Required file not found: $required_file"
     exit 1
@@ -39,6 +42,10 @@ done
 BUILDER_SHA=$(shasum -a 256 "$BUILDER_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*build_local.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/build_local.rb\"|" "$FORMULA_PATH"
 portable_sed_in_place "/^  resource .*local-ipa-builder/,/^  end$/s|^    sha256.*|    sha256 \"${BUILDER_SHA}\"|" "$FORMULA_PATH"
+
+ANDROID_SHA=$(shasum -a 256 "$ANDROID_BUILDER_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*build_android.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/build_android.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*android-gradle-builder/,/^  end$/s|^    sha256.*|    sha256 \"${ANDROID_SHA}\"|" "$FORMULA_PATH"
 
 FLUTTER_SHA=$(shasum -a 256 "$FLUTTER_BUILDER_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*build_flutter.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/build_flutter.rb\"|" "$FORMULA_PATH"
@@ -51,6 +58,14 @@ portable_sed_in_place "/^  resource .*ipa-inspector/,/^  end$/s|^    sha256.*|  
 PGYER_SHA=$(shasum -a 256 "$PGYER_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*upload_pgyer.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/upload_pgyer.rb\"|" "$FORMULA_PATH"
 portable_sed_in_place "/^  resource .*pgyer-uploader/,/^  end$/s|^    sha256.*|    sha256 \"${PGYER_SHA}\"|" "$FORMULA_PATH"
+
+NOTIFIER_SHA=$(shasum -a 256 "$NOTIFIER_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*notify.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/notify.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-notifier/,/^  end$/s|^    sha256.*|    sha256 \"${NOTIFIER_SHA}\"|" "$FORMULA_PATH"
+
+DOCTOR_SHA=$(shasum -a 256 "$DOCTOR_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*doctor.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/doctor.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-doctor/,/^  end$/s|^    sha256.*|    sha256 \"${DOCTOR_SHA}\"|" "$FORMULA_PATH"
 
 RELEASE_SHA=$(shasum -a 256 "$RELEASE_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*release.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/release.rb\"|" "$FORMULA_PATH"

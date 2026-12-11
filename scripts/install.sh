@@ -148,9 +148,11 @@ RELEASE_COMMAND=""
 case "${1:-}" in
   init) MODE=install; shift ;;
   build) MODE=build; shift ;;
+  android) MODE=android; shift ;;
   flutter) MODE=flutter; shift ;;
   inspect) MODE=inspect; shift ;;
   pgyer) MODE=pgyer; shift ;;
+  doctor) MODE=doctor; shift ;;
   testflight|metadata|submit) MODE=release; RELEASE_COMMAND=$1; shift ;;
 esac
 
@@ -160,12 +162,16 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
   SOURCE_DIR="$(cd "$(dirname "$INSTALL_SOURCE")" && pwd)"
   if [[ "$MODE" == "build" && -f "$SOURCE_DIR/build_local.rb" ]]; then
     exec ruby "$SOURCE_DIR/build_local.rb" "$@"
+  elif [[ "$MODE" == "android" && -f "$SOURCE_DIR/build_android.rb" ]]; then
+    exec ruby "$SOURCE_DIR/build_android.rb" "$@"
   elif [[ "$MODE" == "flutter" && -f "$SOURCE_DIR/build_flutter.rb" ]]; then
     exec ruby "$SOURCE_DIR/build_flutter.rb" "$@"
   elif [[ "$MODE" == "inspect" && -f "$SOURCE_DIR/inspect_ipa.rb" ]]; then
     exec ruby "$SOURCE_DIR/inspect_ipa.rb" "$@"
   elif [[ "$MODE" == "pgyer" && -f "$SOURCE_DIR/upload_pgyer.rb" ]]; then
     exec ruby "$SOURCE_DIR/upload_pgyer.rb" "$@"
+  elif [[ "$MODE" == "doctor" && -f "$SOURCE_DIR/doctor.rb" ]]; then
+    exec ruby "$SOURCE_DIR/doctor.rb" "$@"
   elif [[ "$MODE" == "release" && -f "$SOURCE_DIR/release.rb" ]]; then
     exec ruby "$SOURCE_DIR/release.rb" "$RELEASE_COMMAND" "$@"
   fi
@@ -181,9 +187,11 @@ Usage: ${SCRIPT_NAME} <COMMAND> [ARGS] [options]
 
 Commands:
   ${SCRIPT_NAME} build [PROJECT_DIR] [options]        原生 iOS 打包导出 IPA（自动识别 Xcode / Scheme）
-  ${SCRIPT_NAME} flutter [PROJECT_DIR] [options]      Flutter iOS 打包导出 IPA（flutter build ipa）
-  ${SCRIPT_NAME} inspect <IPA_PATH> [options]         验包：查看版本、签名信息及内置域名/接口地址
-  ${SCRIPT_NAME} pgyer <IPA_PATH> [options]           上传已有 IPA 到蒲公英（API v2，支持进度条）
+  ${SCRIPT_NAME} android [PROJECT_DIR] [options]      原生 Android Gradle 打包导出 APK / AAB
+  ${SCRIPT_NAME} flutter [PROJECT_DIR] [options]      Flutter 打包（--platform ios|android|all，导出 IPA/APK/AAB）
+  ${SCRIPT_NAME} inspect <IPA_OR_APK> [options]       验包：版本/签名/域名/上架雷区，或 --diff 对比双包体积
+  ${SCRIPT_NAME} pgyer <IPA_OR_APK_PATH> [options]    上传已有 IPA/APK 到蒲公英（API v2，支持进度条与推送通知）
+  ${SCRIPT_NAME} doctor [PROJECT_DIR] [options]       环境一键体检（Xcode/证书/Profile过期预警/Flutter/Android/配置）
   ${SCRIPT_NAME} init <PROJECT_DIR> [options]         初始化 Fastlane 发布配置模板
   ${SCRIPT_NAME} testflight [PROJECT_DIR] [options]   打包并上传到 TestFlight
   ${SCRIPT_NAME} metadata [PROJECT_DIR] [options]     上传 App Store 应用描述与截图素材
@@ -192,21 +200,27 @@ Commands:
   ${SCRIPT_NAME} --version | -v                       查看当前 xship 版本号
 
 Common Examples:
-  # 1. 原生 iOS 打包（多 Xcode 自动询问；也可用 --xcode 26 指定）
-  ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --output-dir ./build
+  # 1. 原生 iOS / Android 打包（iOS 多 Xcode 自动询问；也可用 --xcode 26 指定）
+  ${SCRIPT_NAME} build /path/to/ios-app --export-method ad-hoc --output-dir ./build
+  ${SCRIPT_NAME} android /path/to/android-app --variant Release --pgyer --pgyer-desc "Android 测试包"
 
-  # 2. 原生 iOS / Flutter 打包并直接上传蒲公英
+  # 2. 原生 iOS / Flutter 单端或双端打包并上传蒲公英 + 推送通知（飞书 / Bark）
   ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "更新说明"
-  ${SCRIPT_NAME} flutter /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "更新说明"
+  ${SCRIPT_NAME} flutter /path/to/app --platform all --export-method ad-hoc --pgyer --pgyer-desc "双端测试包"
 
-  # 3. 单独上传已有 IPA 到蒲公英（支持密码安装 / 渠道）
-  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "更新说明"
-  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "内测包" --install-type password --password 1234 --channel qa
+  # 3. 单独上传已有 IPA / APK 到蒲公英（支持密码安装 / 渠道 / 飞书或 Bark 通知）
+  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "更新说明" --bark "https://api.day.app/你的Key"
+  ${SCRIPT_NAME} pgyer ./build/app-release.apk --desc "Android 更新说明" --notify "https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
 
-  # 4. 验包（核对版本、签名、内置域名，支持 CI 护栏）
+  # 4. 验包与体积对比（支持 .ipa / .apk、上架雷区检测、CI 域名护栏）
   ${SCRIPT_NAME} inspect ./build/MyApp.ipa --forbid-host dev.example.com
+  ${SCRIPT_NAME} inspect ./build/app-release.apk
+  ${SCRIPT_NAME} inspect --diff ./old.ipa ./new.ipa
 
-  # 5. App Store 发布流程（需先 init 并配置 fastlane/.env）
+  # 5. 环境一键体检
+  ${SCRIPT_NAME} doctor
+
+  # 6. App Store 发布流程（需先 init 并配置 fastlane/.env）
   ${SCRIPT_NAME} init /path/to/app
   ${SCRIPT_NAME} testflight /path/to/app --version 1.0.0 --build-number 1
   ${SCRIPT_NAME} metadata /path/to/app --screenshots
@@ -218,6 +232,9 @@ Environment Variables:
   PGYER_INSTALL_TYPE      默认安装方式：1/public（公开）、2/password（密码）、3/invite（邀请）
   PGYER_PASSWORD          默认安装密码（install-type 为 2/password 时使用）
   PGYER_CHANNEL           默认蒲公英渠道短链
+  XSHIP_NOTIFY_URL        上传后自动通知地址（支持飞书 Webhook / Bark URL，逗号分隔多个）
+  XSHIP_FEISHU_WEBHOOK    飞书群自定义机器人 Webhook（可选配合 XSHIP_FEISHU_SECRET 签名校验）
+  XSHIP_BARK_URL          Bark iOS 锁屏推送地址或 DeviceKey（点击直达下载页，支持逗号分隔多个）
   XSHIP_NO_UPDATE_CHECK   设为 1 可关闭自动检查新版本提示
 
 Tips:
@@ -292,6 +309,12 @@ if [[ "$MODE" == "build" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/build_local.rb" "$@"
+elif [[ "$MODE" == "android" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/build_android.rb" ]]; then
+    echo "This version does not include the Android Gradle builder" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/build_android.rb" "$@"
 elif [[ "$MODE" == "flutter" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/build_flutter.rb" ]]; then
     echo "This version does not include the Flutter IPA builder" >&2
@@ -310,6 +333,12 @@ elif [[ "$MODE" == "pgyer" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/upload_pgyer.rb" "$@"
+elif [[ "$MODE" == "doctor" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/doctor.rb" ]]; then
+    echo "This version does not include xship doctor" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/doctor.rb" "$@"
 elif [[ "$MODE" == "release" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/release.rb" ]]; then
     echo "This template version does not include release subcommands" >&2

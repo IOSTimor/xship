@@ -1,9 +1,9 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/install.sh"
-  version "2.3.3"
-  sha256 "158b50f2335571ee40b13ddacd61ef047263258adc1c3307270493b16a328845"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/install.sh"
+  version "2.4.0"
+  sha256 "0804718d9147f9d8aab75526c5eb5a28b1b52ed5b5e4105c4990db62f36e4d7e"
   license "MIT"
 
   depends_on "bash"
@@ -11,27 +11,42 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/build_local.rb"
-    sha256 "198b99ee635d4bfdb3b23cd83b0df0ad14ad26c408b747b83d1e4a83781f5636"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/build_local.rb"
+    sha256 "8039bc978df2ca83feb769d2bf641f71cbdddc28cf9416bb1777ec04c543cea8"
+  end
+
+  resource "android-gradle-builder" do
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/build_android.rb"
+    sha256 "20c371760cca365b6ac4b6e1db2bf24ffcaea668d9f014976b645fb39cb24a83"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/build_flutter.rb"
-    sha256 "6fae79c80cc4adcb4b7538b79df12b2b86a8460b4075ee97042e74820236b3b2"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/build_flutter.rb"
+    sha256 "3e210b15ad738a13f690d7d1c8ffa28918d7abd498bfc9557a31c1e6c997b643"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/inspect_ipa.rb"
-    sha256 "b38164725958e7b53cc6823da22f61facc77938884356183bc78a7644d47c787"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/inspect_ipa.rb"
+    sha256 "7d0366b9b0eb4d6e61e857ed4c82df682832698552b2a90b0b6badba0af30b1d"
   end
 
   resource "pgyer-uploader" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/upload_pgyer.rb"
-    sha256 "dd457e6ceba8b5852d1644686de981b33a0d2d4a141e7ea994e57fb9ab478ab5"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/upload_pgyer.rb"
+    sha256 "070e8edab63ff45693df798d3618455270d8260f7965b27c75d2a2db86f5def9"
+  end
+
+  resource "xship-notifier" do
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/notify.rb"
+    sha256 "45158103aa93b9320042b2ad63e6627d9605f1ccaf6db7954c3447fe8999de63"
+  end
+
+  resource "xship-doctor" do
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/doctor.rb"
+    sha256 "d80e072ab0132f32045202e600213e35346057639b83c927c03b564abf60291f"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.3/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.4.0/scripts/release.rb"
     sha256 "3cc7fc32a81d1ea538c00b0b4dbdbf4ee72515515bae8d923a3c991842591057"
   end
 
@@ -39,6 +54,10 @@ class Xship < Formula
     libexec.install "install.sh"
     resource("local-ipa-builder").stage do
       libexec.install "build_local.rb"
+    end
+
+    resource("android-gradle-builder").stage do
+      libexec.install "build_android.rb"
     end
 
     resource("flutter-ipa-builder").stage do
@@ -53,6 +72,14 @@ class Xship < Formula
       libexec.install "upload_pgyer.rb"
     end
 
+    resource("xship-notifier").stage do
+      libexec.install "notify.rb"
+    end
+
+    resource("xship-doctor").stage do
+      libexec.install "doctor.rb"
+    end
+
     resource("release-commands").stage do
       libexec.install "release.rb"
     end
@@ -62,7 +89,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.3.3"
+      export REPO_REF="v2.4.0"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"
@@ -75,9 +102,11 @@ class Xship < Formula
     assert_match "Usage: xship", shell_output("#{bin}/xship --help")
     assert_match "xship v", shell_output("#{bin}/xship --version")
     assert_match "Usage: xship build", shell_output("#{bin}/xship build --help")
+    assert_match "Usage: xship android", shell_output("#{bin}/xship android --help")
     assert_match "Usage: xship flutter", shell_output("#{bin}/xship flutter --help")
     assert_match "Usage: xship inspect", shell_output("#{bin}/xship inspect --help")
     assert_match "Usage: xship pgyer", shell_output("#{bin}/xship pgyer --help")
+    assert_match "Usage: xship doctor", shell_output("#{bin}/xship doctor --help")
     %w[testflight metadata submit].each do |command|
       assert_match "#{command} [PROJECT_DIRECTORY]", shell_output("#{bin}/xship #{command} --help")
     end

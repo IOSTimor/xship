@@ -6,14 +6,19 @@ require 'open3'
 require 'optparse'
 require 'shellwords'
 
-# Standalone Flutter iOS IPA builder for local and CI workflows.
+# Standalone Flutter iOS/Android builder for local and CI workflows.
 class FlutterIpaBuilder
   class Error < StandardError; end
 
   EXPORT_METHODS = %w[development ad-hoc enterprise app-store].freeze
+  PLATFORMS = %w[ios android all both].freeze
+  ANDROID_FORMATS = %w[apk appbundle].freeze
 
   def initialize(argv)
     @options = {
+      platform: 'ios',
+      android_format: 'apk',
+      split_per_abi: false,
       export_method: 'development',
       export_method_explicit: false,
       dart_defines: [],
@@ -25,48 +30,66 @@ class FlutterIpaBuilder
       inspect: true,
       pgyer: false,
       pgyer_wait: true,
+      notify: [],
+      bark: [],
+      feishu_secret: nil,
+      notify_enabled: true,
       dry_run: false
     }
     name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
     parser = OptionParser.new do |options|
       options.banner = "Usage: #{name} flutter [PROJECT_DIRECTORY] [options]"
-      options.separator 'Build a Flutter iOS IPA via `flutter build ipa`. Directory defaults to the current directory.'
-      options.on('--export-method METHOD', EXPORT_METHODS, 'development, ad-hoc, enterprise or app-store (default: development)') do |value|
+      options.separator 'Build Flutter iOS (.ipa) and/or Android (.apk/.aab) packages. Directory defaults to the current directory.'
+      options.on('--platform PLATFORM', PLATFORMS, 'Target platform: ios (default), android, or all/both') do |value|
+        @options[:platform] = (value == 'both' ? 'all' : value)
+      end
+      options.on('--android-format FORMAT', ANDROID_FORMATS, 'Android output format: apk (default) or appbundle') do |value|
+        @options[:android_format] = value
+      end
+      options.on('--split-per-abi', 'Build separate Android APKs per ABI (only with --android-format apk)') do
+        @options[:split_per_abi] = true
+      end
+      options.on('--export-method METHOD', EXPORT_METHODS, 'iOS export method: development, ad-hoc, enterprise or app-store (default: development)') do |value|
         @options[:export_method] = value
         @options[:export_method_explicit] = true
       end
-      options.on('--export-options-plist PATH', 'Use a custom ExportOptions.plist instead of --export-method') do |value|
+      options.on('--export-options-plist PATH', 'Use a custom iOS ExportOptions.plist instead of --export-method') do |value|
         @options[:export_options_plist] = value
       end
       options.on('--flavor NAME', 'Build a specific Flutter flavor') { |value| @options[:flavor] = value }
       options.on('--target PATH', 'Main entry-point file (e.g. lib/main_prod.dart)') { |value| @options[:target] = value }
-      options.on('--build-name VERSION', 'Override CFBundleShortVersionString (e.g. 1.2.0)') { |value| @options[:build_name] = value }
-      options.on('--build-number NUMBER', 'Override CFBundleVersion (e.g. 42)') { |value| @options[:build_number] = value }
+      options.on('--build-name VERSION', 'Override version name (e.g. 1.2.0)') { |value| @options[:build_name] = value }
+      options.on('--build-number NUMBER', 'Override build number (e.g. 42)') { |value| @options[:build_number] = value }
       options.on('--dart-define KEY=VALUE', 'Pass a --dart-define entry (repeatable)') { |value| @options[:dart_defines] << value }
       options.on('--dart-define-from-file PATH', 'Pass a --dart-define-from-file path (repeatable)') { |value| @options[:dart_define_files] << value }
-      options.on('--output-dir PATH', 'Copy exported IPA into this directory (default: PROJECT_DIRECTORY/build/ipa)') do |value|
+      options.on('--output-dir PATH', 'Copy exported artifacts into this directory (default: build/ipa, build/apk, or build/artifacts)') do |value|
         @options[:output_dir] = value
       end
       options.on('--flutter-bin PATH', 'Path to a specific flutter executable') { |value| @options[:flutter_bin] = value }
       options.on('--fvm', 'Run Flutter through `fvm flutter`') { @options[:fvm] = true }
       options.on('--xcode VERSION_OR_PATH', 'Select Xcode by version (e.g. 26, 27.2) or .app path via DEVELOPER_DIR') { |value| @options[:xcode] = value }
-      options.on('--non-interactive', 'Do not prompt when multiple Xcode versions are installed') { @options[:interactive] = false }
+      options.on('--non-interactive', 'Do not prompt when multiple Xcode versions or Pgyer keys are present') { @options[:interactive] = false }
       options.on('--clean', 'Run `flutter clean` before building') { @options[:clean] = true }
       options.on('--skip-pub-get', 'Skip `flutter pub get` before building') { @options[:skip_pub_get] = true }
-      options.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
-      options.on('--pgyer', '--upload-pgyer', 'Upload the exported IPA to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
+      options.on('--no-inspect', 'Skip automatic IPA version/domain check after iOS export') { @options[:inspect] = false }
+      options.on('--pgyer', '--upload-pgyer', 'Upload exported IPA/APK package(s) to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
       options.on('--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') { |value| @options[:pgyer_api_key] = value }
       options.on('--pgyer-desc TEXT', 'Pgyer build update description') { |value| @options[:pgyer_desc] = value }
       options.on('--pgyer-install-type TYPE', 'Pgyer install type: 1/public, 2/password, or 3/invite') { |value| @options[:pgyer_install_type] = value }
       options.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |value| @options[:pgyer_password] = value }
       options.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |value| @options[:pgyer_channel] = value }
       options.on('--no-pgyer-wait', 'Do not wait for Pgyer to finish processing after upload') { @options[:pgyer_wait] = false }
+      options.on('--notify URL', 'Send Feishu or Bark notification after upload (repeatable)') { |value| @options[:notify] << value }
+      options.on('--bark URL_OR_KEY', 'Send Bark iOS push notification after upload (repeatable)') { |value| @options[:bark] << value }
+      options.on('--feishu-secret SECRET', 'Feishu custom bot signing secret') { |value| @options[:feishu_secret] = value }
+      options.on('--no-notify', 'Disable automatic notifications after upload') { @options[:notify_enabled] = false }
       options.on('--dry-run', 'Validate project and print the build commands without running Flutter') { @options[:dry_run] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
       options.separator ''
       options.separator 'Examples:'
       options.separator "    #{name} flutter /path/to/flutter-app --export-method ad-hoc"
-      options.separator "    #{name} flutter /path/to/flutter-app --export-method ad-hoc --pgyer --pgyer-desc \"QA build\""
+      options.separator "    #{name} flutter /path/to/flutter-app --platform android --pgyer --pgyer-desc \"Android QA\""
+      options.separator "    #{name} flutter /path/to/flutter-app --platform all --export-method ad-hoc --pgyer --pgyer-desc \"QA build\""
     end
 
     arguments = parser.parse(argv)
@@ -75,11 +98,17 @@ class FlutterIpaBuilder
     if @options[:export_options_plist] && @options[:export_method_explicit]
       raise Error, 'Choose either --export-method or --export-options-plist'
     end
+    if !build_ios? && @options[:export_options_plist]
+      raise Error, '--export-options-plist is only supported when building iOS (--platform ios or all)'
+    end
+    if @options[:split_per_abi] && (!build_android? || @options[:android_format] != 'apk')
+      raise Error, '--split-per-abi is only supported with Android APK builds (--platform android/all --android-format apk)'
+    end
 
     @root = File.expand_path(arguments.first || '.')
     validate_project!
     validate_options!
-    @developer_dir = resolve_or_prompt_developer_dir
+    @developer_dir = build_ios? ? resolve_or_prompt_developer_dir : nil
     if !@options[:pgyer] && (!@options[:pgyer_wait] || %i[pgyer_api_key pgyer_desc pgyer_install_type pgyer_password pgyer_channel].any? { |k| @options[k] })
       raise Error, '--pgyer-* options require --pgyer'
     end
@@ -88,6 +117,14 @@ class FlutterIpaBuilder
   end
 
   private
+
+  def build_ios?
+    %w[ios all].include?(@options[:platform])
+  end
+
+  def build_android?
+    %w[android all].include?(@options[:platform])
+  end
 
   def installed_xcode_apps
     apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
@@ -194,7 +231,23 @@ class FlutterIpaBuilder
   def validate_project!
     raise Error, "Project directory does not exist: #{@root}" unless File.directory?(@root)
     raise Error, "Not a Flutter project (missing pubspec.yaml): #{@root}" unless File.file?(File.join(@root, 'pubspec.yaml'))
-    raise Error, "Flutter iOS directory not found: #{File.join(@root, 'ios')}" unless File.directory?(File.join(@root, 'ios'))
+    if build_ios? && !File.directory?(File.join(@root, 'ios'))
+      raise Error, "Flutter iOS directory not found: #{File.join(@root, 'ios')}"
+    end
+    if build_android? && !File.directory?(File.join(@root, 'android'))
+      raise Error, "Flutter Android directory not found: #{File.join(@root, 'android')}"
+    end
+  end
+
+  def default_output_dir
+    case @options[:platform]
+    when 'ios'
+      File.join(@root, 'build', 'ipa')
+    when 'android'
+      File.join(@root, 'build', @options[:android_format] == 'appbundle' ? 'appbundle' : 'apk')
+    else
+      File.join(@root, 'build', 'artifacts')
+    end
   end
 
   def validate_options!
@@ -213,7 +266,7 @@ class FlutterIpaBuilder
       @plist_path = File.expand_path(@options[:export_options_plist], @root)
       raise Error, "Export options plist does not exist: #{@plist_path}" unless File.file?(@plist_path)
     end
-    @output_dir = File.expand_path(@options[:output_dir] || File.join(@root, 'build', 'ipa'))
+    @output_dir = File.expand_path(@options[:output_dir] || default_output_dir)
   end
 
   def flutter_command_prefix
@@ -231,6 +284,19 @@ class FlutterIpaBuilder
     [binary]
   end
 
+  def common_build_flags
+    flags = []
+    flags += ['--flavor', @options[:flavor]] if @options[:flavor]
+    flags += ['--target', @options[:target]] if @options[:target]
+    flags += ["--build-name=#{@options[:build_name]}"] if @options[:build_name]
+    flags += ["--build-number=#{@options[:build_number]}"] if @options[:build_number]
+    @options[:dart_defines].each { |entry| flags += ["--dart-define=#{entry}"] }
+    @options[:dart_define_files].each do |path|
+      flags += ["--dart-define-from-file=#{File.expand_path(path, @root)}"]
+    end
+    flags
+  end
+
   def build_ipa_command(prefix)
     command = prefix + %w[build ipa --release]
     if @plist_path
@@ -238,15 +304,14 @@ class FlutterIpaBuilder
     else
       command += ["--export-method=#{@options[:export_method]}"]
     end
-    command += ['--flavor', @options[:flavor]] if @options[:flavor]
-    command += ['--target', @options[:target]] if @options[:target]
-    command += ["--build-name=#{@options[:build_name]}"] if @options[:build_name]
-    command += ["--build-number=#{@options[:build_number]}"] if @options[:build_number]
-    @options[:dart_defines].each { |entry| command += ["--dart-define=#{entry}"] }
-    @options[:dart_define_files].each do |path|
-      command += ["--dart-define-from-file=#{File.expand_path(path, @root)}"]
-    end
-    command
+    command + common_build_flags
+  end
+
+  def build_android_command(prefix)
+    subcommand = @options[:android_format] == 'appbundle' ? 'appbundle' : 'apk'
+    command = prefix + ['build', subcommand, '--release']
+    command << '--split-per-abi' if @options[:split_per_abi] && subcommand == 'apk'
+    command + common_build_flags
   end
 
   def run
@@ -254,9 +319,11 @@ class FlutterIpaBuilder
     commands = []
     commands << (prefix + ['clean']) if @options[:clean]
     commands << (prefix + %w[pub get]) unless @options[:skip_pub_get]
-    commands << build_ipa_command(prefix)
+    commands << build_ipa_command(prefix) if build_ios?
+    commands << build_android_command(prefix) if build_android?
 
     puts "Project: #{@root}"
+    puts "Platform: #{@options[:platform]}"
     puts "Flutter: #{prefix.shelljoin}"
     puts "Xcode: #{@developer_dir}" if @developer_dir
     puts "Output: #{@output_dir}"
@@ -282,7 +349,8 @@ class FlutterIpaBuilder
       raise Error, "Command failed (exit #{code}): #{command.shelljoin}"
     end
 
-    export_ipa!
+    export_ipa! if build_ios?
+    export_android! if build_android?
   end
 
   def export_ipa!
@@ -299,9 +367,49 @@ class FlutterIpaBuilder
     upload_to_pgyer!(destination) if @options[:pgyer]
   end
 
+  def export_android!
+    FileUtils.mkdir_p(@output_dir)
+    if @options[:android_format] == 'appbundle'
+      bundle_dir = File.join(@root, 'build', 'app', 'outputs', 'bundle')
+      candidates = Dir.glob(File.join(bundle_dir, '**', '*.aab')).sort_by { |path| File.mtime(path) }
+      source = candidates.last
+      raise Error, "Flutter build completed, but no .aab file was found in #{bundle_dir}" unless source && File.file?(source)
+
+      destination = File.join(@output_dir, File.basename(source))
+      FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
+      puts "AAB exported: #{destination}"
+      return
+    end
+
+    apk_dir = File.join(@root, 'build', 'app', 'outputs', 'flutter-apk')
+    all_apks = Dir.glob(File.join(apk_dir, '*.apk')).select { |path| File.file?(path) }
+    release_apks = all_apks.reject { |path| File.basename(path).downcase.include?('debug') }
+    pool = release_apks.empty? ? all_apks : release_apks
+
+    selected =
+      if @options[:split_per_abi]
+        pool.sort
+      else
+        latest = pool.max_by { |path| File.mtime(path) }
+        latest ? [latest] : []
+      end
+
+    raise Error, "Flutter build completed, but no .apk file was found in #{apk_dir}" if selected.empty?
+
+    selected.each do |source|
+      destination = File.join(@output_dir, File.basename(source))
+      FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
+      puts "APK exported: #{destination}"
+      upload_to_pgyer!(destination) if @options[:pgyer]
+    end
+  end
+
   def validate_pgyer_options!
-    if !@plist_path && @options[:export_method] == 'app-store'
+    if build_ios? && !@plist_path && @options[:export_method] == 'app-store'
       raise Error, 'Cannot upload an app-store IPA to Pgyer. Use --export-method ad-hoc, enterprise, or development.'
+    end
+    if build_android? && @options[:android_format] == 'appbundle'
+      raise Error, 'Cannot upload an Android App Bundle (.aab) to Pgyer. Use --android-format apk.'
     end
 
     uploader = load_pgyer_uploader!
@@ -335,6 +443,10 @@ class FlutterIpaBuilder
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
     args << '--no-wait' unless @options[:pgyer_wait]
     args << '--non-interactive' unless @options[:interactive]
+    @options[:notify].each { |url| args += ['--notify', url] }
+    @options[:bark].each { |url| args += ['--bark', url] }
+    args += ['--feishu-secret', @options[:feishu_secret]] if @options[:feishu_secret]
+    args << '--no-notify' unless @options[:notify_enabled]
     uploader.new(args)
   rescue PgyerUploader::Error => e
     raise Error, e.message

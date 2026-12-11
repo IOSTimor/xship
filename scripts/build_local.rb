@@ -21,7 +21,11 @@ class LocalIpaBuilder
       provisioning_updates: true,
       inspect: true,
       pgyer: false,
-      pgyer_wait: true
+      pgyer_wait: true,
+      notify: [],
+      bark: [],
+      feishu_secret: nil,
+      notify_enabled: true
     }
     @parser = OptionParser.new do |parser|
       parser.banner = "Usage: #{ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')} build [PROJECT_DIRECTORY] [options]"
@@ -43,6 +47,10 @@ class LocalIpaBuilder
       parser.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |value| @options[:pgyer_password] = value }
       parser.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |value| @options[:pgyer_channel] = value }
       parser.on('--no-pgyer-wait', 'Do not wait for Pgyer to finish processing after upload') { @options[:pgyer_wait] = false }
+      parser.on('--notify URL', 'Send Feishu or Bark notification after upload (repeatable)') { |value| @options[:notify] << value }
+      parser.on('--bark URL_OR_KEY', 'Send Bark iOS push notification after upload (repeatable)') { |value| @options[:bark] << value }
+      parser.on('--feishu-secret SECRET', 'Feishu custom bot signing secret') { |value| @options[:feishu_secret] = value }
+      parser.on('--no-notify', 'Disable automatic notifications after upload') { @options[:notify_enabled] = false }
       parser.on('--dry-run', 'Inspect Xcode and print the plan without installing tools or building') { @options[:dry_run] = true }
       parser.on('-h', '--help', 'Show help') { puts parser; return }
       name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
@@ -416,6 +424,10 @@ class LocalIpaBuilder
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
     args << '--no-wait' unless @options[:pgyer_wait]
     args << '--non-interactive' unless @options[:interactive]
+    @options[:notify].each { |url| args += ['--notify', url] }
+    @options[:bark].each { |url| args += ['--bark', url] }
+    args += ['--feishu-secret', @options[:feishu_secret]] if @options[:feishu_secret]
+    args << '--no-notify' unless @options[:notify_enabled]
     uploader.new(args)
   rescue PgyerUploader::Error => e
     raise Error, e.message
