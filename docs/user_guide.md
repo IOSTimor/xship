@@ -246,8 +246,10 @@ xship build /path/to/app --export-method ad-hoc --pgyer --dry-run
 export XSHIP_FEISHU_WEBHOOK="https://open.feishu.cn/open-apis/bot/v2/hook/你的hook"
 export XSHIP_FEISHU_SECRET="你的签名Secret"
 
-# Bark（iOS 锁屏推送，点开通知直达蒲公英下载页；支持逗号分隔多台设备）
-export XSHIP_BARK_URL="https://api.day.app/你的DeviceKey"
+# Bark（iOS 锁屏推送，点开通知直达蒲公英下载页；支持逗号分隔多台设备及“别名:地址”）
+export XSHIP_BARK_URL="我的手机:https://api.day.app/你的DeviceKey"
+
+# 当同时配置了多个通知目标（如飞书 + Bark 或多设备）时，交互式终端会在执行前询问选择推送哪几个（支持单选、逗号多选、all 或 0 不推送）
 
 # 也可通过命令行临时指定
 xship pgyer ./build/MyApp.ipa --desc "QA" --bark "https://api.day.app/你的DeviceKey"

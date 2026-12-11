@@ -81,7 +81,7 @@ xship android /path/to/android-app --variant Release --pgyer --pgyer-desc "Andro
 xship flutter /path/to/flutter-app --platform all --export-method ad-hoc --pgyer --pgyer-desc "QA build"
 ```
 
-API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fastlane/.env`. Supports `--install-type`, `--password`, `--channel`, `--notify`, `--bark`, `--feishu-secret`, `--no-notify`, `--no-wait`, and `--dry-run`.
+API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fastlane/.env`. When multiple notification targets are configured (supports `"label:url"`), interactive terminals prompt you to pick targets (`1`, `1,2`, `all`, or `0` for none) once before building/uploading. Supports `--install-type`, `--password`, `--channel`, `--notify`, `--bark`, `--feishu-secret`, `--no-notify`, `--no-wait`, and `--dry-run`.
 
 ### Inspect Packages & Environment Doctor
 
@@ -323,7 +323,7 @@ xship android /你的/Android项目目录 --variant Release --pgyer --pgyer-desc
 xship flutter /你的/Flutter项目目录 --platform all --export-method ad-hoc --pgyer --pgyer-desc "双端测试包"
 ```
 
-认证读取优先级：`--pgyer-api-key` > 环境变量 `PGYER_API_KEY` > 项目 `fastlane/.env`。支持 `--install-type`、`--password`、`--channel`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--no-wait` 和 `--dry-run`。
+认证读取优先级：`--pgyer-api-key` > 环境变量 `PGYER_API_KEY` > 项目 `fastlane/.env`。当同时配置多个通知目标（支持 `"别名:URL"`，如飞书 + Bark 或多台手机）时，交互式终端会在开始打包/上传前询问选择推送对象（支持单选、逗号多选、`all` 或 `0` 不推送）。支持 `--install-type`、`--password`、`--channel`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--no-wait` 和 `--dry-run`。
 
 ### 验包、体积对比与环境体检
 

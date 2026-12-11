@@ -232,9 +232,9 @@ Environment Variables:
   PGYER_INSTALL_TYPE      默认安装方式：1/public（公开）、2/password（密码）、3/invite（邀请）
   PGYER_PASSWORD          默认安装密码（install-type 为 2/password 时使用）
   PGYER_CHANNEL           默认蒲公英渠道短链
-  XSHIP_NOTIFY_URL        上传后自动通知地址（支持飞书 Webhook / Bark URL，逗号分隔多个）
-  XSHIP_FEISHU_WEBHOOK    飞书群自定义机器人 Webhook（可选配合 XSHIP_FEISHU_SECRET 签名校验）
-  XSHIP_BARK_URL          Bark iOS 锁屏推送地址或 DeviceKey（点击直达下载页，支持逗号分隔多个）
+  XSHIP_NOTIFY_URL        上传后自动通知地址（飞书/Bark，多个逗号分隔，支持 "别名:URL"，多目标自动交互选择）
+  XSHIP_FEISHU_WEBHOOK    飞书群自定义机器人 Webhook（支持 "测试群:URL"，可选配合 XSHIP_FEISHU_SECRET 签名）
+  XSHIP_BARK_URL          Bark iOS 锁屏推送地址或 DeviceKey（支持 "我的手机:URL"，逗号分隔多台设备）
   XSHIP_NO_UPDATE_CHECK   设为 1 可关闭自动检查新版本提示
 
 Tips:

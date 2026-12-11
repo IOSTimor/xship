@@ -499,9 +499,9 @@ class PgyerUploader
       options.separator '    PGYER_INSTALL_TYPE  Default install type (1/2/3 or public/password/invite)'
       options.separator '    PGYER_PASSWORD      Default install password when install-type is 2/password'
       options.separator '    PGYER_CHANNEL       Default channel shortcut'
-      options.separator '    XSHIP_NOTIFY_URL    Feishu webhook / Bark URL (comma-separated, fallback: fastlane/.env)'
+      options.separator '    XSHIP_NOTIFY_URL    Feishu/Bark URL(s) (comma-separated, optional "label:url"; prompts when multiple)'
       options.separator '    XSHIP_FEISHU_SECRET Feishu custom bot signing secret (optional)'
-      options.separator '    XSHIP_BARK_URL      Bark push URL or DeviceKey (comma-separated)'
+      options.separator '    XSHIP_BARK_URL      Bark push URL/DeviceKey (comma-separated, optional "label:url")'
       options.separator ''
       options.separator 'Examples:'
       options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA build\""
@@ -553,7 +553,7 @@ class PgyerUploader
     puts "Channel: #{channel}" if self.class.present?(channel)
     puts "Description: #{desc}" if self.class.present?(desc)
     if notify_targets.any?
-      summary = notify_targets.map { |t| "#{t[:channel]}(#{XshipNotifier.mask_url(t[:url])})" }.join(', ')
+      summary = notify_targets.map { |t| XshipNotifier.format_target_display(t) }.join(', ')
       puts "Notify: #{summary}#{self.class.present?(feishu_secret) ? ' [feishu-signed]' : ''}"
     end
 
@@ -607,27 +607,40 @@ class PgyerUploader
     )
   end
 
-  def resolve_notifications
-    return [[], nil] unless @options[:notify_enabled]
+  def self.resolve_notification_options(cli_notify: [], cli_bark: [], cli_feishu_secret: nil, notify_enabled: true, project_dir: nil, package_path: nil, interactive: true)
+    return [[], nil] unless notify_enabled
 
     notifier_path = File.join(__dir__, 'notify.rb')
     return [[], nil] unless File.file?(notifier_path)
 
     require notifier_path
     targets = XshipNotifier.resolve_targets(
-      cli_notify: @options[:notify],
-      cli_bark: @options[:bark],
-      project_dir: @options[:project_dir],
-      package_path: @ipa_path
+      cli_notify: cli_notify,
+      cli_bark: cli_bark,
+      project_dir: project_dir,
+      package_path: package_path
     )
+    selected = XshipNotifier.select_targets(targets, interactive: interactive)
     secret = XshipNotifier.resolve_feishu_secret(
-      cli_secret: @options[:feishu_secret],
-      project_dir: @options[:project_dir],
-      package_path: @ipa_path
+      cli_secret: cli_feishu_secret,
+      project_dir: project_dir,
+      package_path: package_path
     )
-    [targets, secret]
+    [selected, secret]
   rescue XshipNotifier::Error => e
     raise Error, e.message
+  end
+
+  def resolve_notifications
+    self.class.resolve_notification_options(
+      cli_notify: @options[:notify],
+      cli_bark: @options[:bark],
+      cli_feishu_secret: @options[:feishu_secret],
+      notify_enabled: @options[:notify_enabled],
+      project_dir: @options[:project_dir],
+      package_path: @ipa_path,
+      interactive: @options[:interactive]
+    )
   end
 
   def send_notifications(targets:, feishu_secret:, info:)

@@ -110,12 +110,44 @@ class NotifyTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn('Notify: feishu(', res.stdout)
-        self.assertIn('bark(', res.stdout)
+        self.assertIn('Notify: feishu (', res.stdout)
+        self.assertIn('bark (', res.stdout)
         self.assertIn('[feishu-signed]', res.stdout)
         self.assertNotIn('hooktoken9999', res.stdout + res.stderr)
         self.assertNotIn('barktoken8888', res.stdout + res.stderr)
         self.assertNotIn('sec-super-secret', res.stdout + res.stderr)
+
+    def test_interactive_selection_among_multiple_notify_targets(self):
+        prompt_env = dict(
+            self.env,
+            PGYER_API_KEY='pgy-key',
+            XSHIP_FEISHU_WEBHOOK='测试群:https://open.feishu.cn/open-apis/bot/v2/hook/feishuhook1111',
+            XSHIP_BARK_URL='我的手机:https://api.day.app/barkdevice2222',
+            XSHIP_FORCE_NOTIFY_PROMPT='1',
+        )
+        prompt_env.pop('CI', None)
+
+        # Pick only #2 (Bark)
+        pick_two = subprocess.run(
+            ['bash', str(INSTALLER), 'pgyer', str(self.ipa), '--dry-run'],
+            cwd=self.root, env=prompt_env, input='2\n', text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(pick_two.returncode, 0, pick_two.stdout + pick_two.stderr)
+        self.assertIn('Multiple notification targets found:', pick_two.stdout)
+        self.assertIn('1. 测试群 [feishu]', pick_two.stdout)
+        self.assertIn('2. 我的手机 [bark]', pick_two.stdout)
+        self.assertIn('Notify: 我的手机 [bark]', pick_two.stdout)
+        self.assertNotIn('Notify: 测试群', pick_two.stdout)
+        self.assertNotIn('feishuhook1111', pick_two.stdout + pick_two.stderr)
+        self.assertNotIn('barkdevice2222', pick_two.stdout + pick_two.stderr)
+
+        # Pick 0 (none)
+        pick_none = subprocess.run(
+            ['bash', str(INSTALLER), 'pgyer', str(self.ipa), '--dry-run'],
+            cwd=self.root, env=prompt_env, input='0\n', text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(pick_none.returncode, 0, pick_none.stdout + pick_none.stderr)
+        self.assertNotIn('Notify:', pick_none.stdout)
 
 
 if __name__ == '__main__':

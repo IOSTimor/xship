@@ -139,6 +139,10 @@ class AndroidGradleBuilder
     if @pgyer_config
       key_info = @pgyer_config[:api_key_label] ? "#{@pgyer_config[:api_key_label]}, via #{@pgyer_config[:api_key_source]}" : "via #{@pgyer_config[:api_key_source]}"
       puts "Pgyer: enabled (API key #{key_info}, install type: #{@pgyer_config[:install_type]})"
+      if @pgyer_config[:notify_targets] && !@pgyer_config[:notify_targets].empty?
+        summary = @pgyer_config[:notify_targets].map { |t| XshipNotifier.format_target_display(t) }.join(', ')
+        puts "Notify: #{summary}#{@pgyer_config[:feishu_secret] ? ' [feishu-signed]' : ''}"
+      end
     end
     puts "Command: #{command.shelljoin}"
 
@@ -202,13 +206,22 @@ class AndroidGradleBuilder
     end
 
     uploader = load_pgyer_uploader!
-    uploader.validate_options!(
+    config = uploader.validate_options!(
       api_key: @options[:pgyer_api_key],
       project_dir: @root,
       install_type: @options[:pgyer_install_type],
       password: @options[:pgyer_password],
       interactive: @options[:interactive]
     )
+    targets, secret = uploader.resolve_notification_options(
+      cli_notify: @options[:notify],
+      cli_bark: @options[:bark],
+      cli_feishu_secret: @options[:feishu_secret],
+      notify_enabled: @options[:notify_enabled],
+      project_dir: @root,
+      interactive: @options[:interactive]
+    )
+    config.merge(notify_targets: targets, feishu_secret: secret)
   rescue PgyerUploader::Error => e
     raise Error, e.message
   end
@@ -231,11 +244,19 @@ class AndroidGradleBuilder
     args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
     args << '--no-wait' unless @options[:pgyer_wait]
-    args << '--non-interactive' unless @options[:interactive]
-    @options[:notify].each { |url| args += ['--notify', url] }
-    @options[:bark].each { |url| args += ['--bark', url] }
-    args += ['--feishu-secret', @options[:feishu_secret]] if @options[:feishu_secret]
-    args << '--no-notify' unless @options[:notify_enabled]
+    args << '--non-interactive'
+    selected_targets = @pgyer_config ? @pgyer_config[:notify_targets] : nil
+    if selected_targets && !selected_targets.empty?
+      selected_targets.each do |t|
+        flag = t[:channel] == :bark ? '--bark' : '--notify'
+        value = t[:label] ? "#{t[:label]}:#{t[:url]}" : t[:url]
+        args += [flag, value]
+      end
+      secret = @pgyer_config[:feishu_secret]
+      args += ['--feishu-secret', secret] if secret
+    else
+      args << '--no-notify'
+    end
     uploader.new(args)
   rescue PgyerUploader::Error => e
     raise Error, e.message

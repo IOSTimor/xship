@@ -44,9 +44,19 @@ class XshipNotifier
     item = raw.to_s.strip
     return nil if item.empty?
 
+    label = nil
+    if item =~ /\A([^:\/\s]+):(https?:\/\/.+)\z/i
+      label = Regexp.last_match(1).strip
+      item = Regexp.last_match(2).strip
+    elsif forced_channel == :bark && !item.include?('://') && item.include?(':')
+      prefix, key = item.split(':', 2)
+      label = prefix.strip unless prefix.strip.empty?
+      item = key.strip
+    end
+
     if forced_channel == :bark && !item.include?('://')
       url = "https://api.day.app/#{item}"
-      return { channel: :bark, url: url }
+      return { channel: :bark, url: url, label: label }
     end
 
     url = item.sub(%r{\Abark://}i, 'https://')
@@ -56,9 +66,49 @@ class XshipNotifier
     end
 
     channel = forced_channel || detect_channel(url)
-    { channel: channel, url: url.sub(%r{/+\z}, '') }
+    { channel: channel, url: url.sub(%r{/+\z}, ''), label: label }
   rescue URI::InvalidURIError
     raise Error, "Invalid notification URL: #{raw}"
+  end
+
+  def self.format_target_display(target)
+    masked = mask_url(target[:url])
+    if present?(target[:label])
+      "#{target[:label]} [#{target[:channel]}] (#{masked})"
+    else
+      "#{target[:channel]} (#{masked})"
+    end
+  end
+
+  def self.select_targets(targets, interactive: true)
+    return targets if targets.nil? || targets.length <= 1
+
+    can_prompt = interactive && !ENV['CI'] &&
+                 (($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_NOTIFY_PROMPT'] == '1')
+    return targets unless can_prompt
+
+    lines = targets.each_with_index.map do |target, index|
+      "  #{index + 1}. #{format_target_display(target)}"
+    end
+    $stdout.puts "Multiple notification targets found:\n#{lines.join("\n")}"
+
+    loop do
+      $stdout.print "Select notification target(s) [1-#{targets.length}, comma-separated, all, 0=none, Enter for all]: "
+      $stdout.flush
+      input = $stdin.gets
+      return targets if input.nil? || input.strip.empty?
+
+      text = input.strip.downcase
+      return targets if %w[a all].include?(text)
+      return [] if %w[0 n none].include?(text)
+
+      indices = text.split(',').map { |s| Integer(s.strip, 10) rescue nil }
+      if !indices.empty? && indices.all? { |i| i && i.between?(1, targets.length) }
+        return indices.uniq.map { |i| targets[i - 1] }
+      end
+
+      $stdout.puts "Enter numbers from 1 to #{targets.length} (e.g. 1 or 1,2), 'all', or '0' for none."
+    end
   end
 
   def self.candidate_env_files(project_dir: nil, package_path: nil)
