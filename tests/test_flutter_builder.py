@@ -180,6 +180,45 @@ if args[:3] == ['flutter', 'build', 'ipa']:
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No Xcode matching '99'", result.stderr)
 
+    def test_multiple_xcode_prompts_interactively_and_skips_in_non_interactive(self):
+        apps_dir = self.root / 'Applications'
+        xcode16 = apps_dir / 'Xcode-16.4.app' / 'Contents' / 'Developer'
+        xcode26 = apps_dir / 'Xcode-26.app' / 'Contents' / 'Developer'
+        xcode16.mkdir(parents=True)
+        xcode26.mkdir(parents=True)
+
+        env = dict(self.env, XSHIP_XCODE_APPS_DIR=str(apps_dir), XSHIP_FORCE_XCODE_PROMPT='1')
+        env.pop('DEVELOPER_DIR', None)
+        env.pop('CI', None)
+
+        # Interactive prompt selects option 2 (Xcode-26.app)
+        res = subprocess.run(
+            ['bash', str(INSTALLER), 'flutter', str(self.app), '--dry-run'],
+            cwd=self.root,
+            env=env,
+            input='2\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('Multiple Xcode versions found:', res.stdout)
+        self.assertIn('Xcode-16.4.app', res.stdout)
+        self.assertIn('Xcode-26.app', res.stdout)
+        self.assertIn(f'Xcode: {xcode26}', res.stdout)
+
+        # --non-interactive never prompts
+        non_int = subprocess.run(
+            ['bash', str(INSTALLER), 'flutter', str(self.app), '--non-interactive', '--dry-run'],
+            cwd=self.root,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(non_int.returncode, 0, non_int.stdout + non_int.stderr)
+        self.assertNotIn('Multiple Xcode versions found:', non_int.stdout)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

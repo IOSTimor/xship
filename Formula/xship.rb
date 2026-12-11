@@ -1,9 +1,9 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/install.sh"
-  version "2.3.0"
-  sha256 "98839e032a81f157e2bce853c8ce2b0be9bd0842ad636c665c9ec63caa87144a"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/install.sh"
+  version "2.3.1"
+  sha256 "c1526cfcd814b7320d545e42fda32c71895701d80f2c64547f47e56843dc67e7"
   license "MIT"
 
   depends_on "bash"
@@ -11,27 +11,27 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/build_local.rb"
-    sha256 "105888355340bb3d8af769ddabfc21b08b95d3f3bea34d95f1bb5fce5d849ba4"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/build_local.rb"
+    sha256 "198b99ee635d4bfdb3b23cd83b0df0ad14ad26c408b747b83d1e4a83781f5636"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/build_flutter.rb"
-    sha256 "2a745c84c0a7c0c7b598ec6e57c25c286d72cc0607caeb8b5e2544cddcdb327b"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/build_flutter.rb"
+    sha256 "6fae79c80cc4adcb4b7538b79df12b2b86a8460b4075ee97042e74820236b3b2"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/inspect_ipa.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/inspect_ipa.rb"
     sha256 "b38164725958e7b53cc6823da22f61facc77938884356183bc78a7644d47c787"
   end
 
   resource "pgyer-uploader" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/upload_pgyer.rb"
-    sha256 "6233eae8df60fc7cafd5d790431443e2fa7176ea611b950161ca85257ad10ad6"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/upload_pgyer.rb"
+    sha256 "dd457e6ceba8b5852d1644686de981b33a0d2d4a141e7ea994e57fb9ab478ab5"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.1/scripts/release.rb"
     sha256 "3cc7fc32a81d1ea538c00b0b4dbdbf4ee72515515bae8d923a3c991842591057"
   end
 
@@ -62,7 +62,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.3.0"
+      export REPO_REF="v2.3.1"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"

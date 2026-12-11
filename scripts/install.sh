@@ -51,6 +51,95 @@ if [[ "${1:-}" == "docs" ]]; then
   exit 0
 fi
 
+version_gt() {
+  local a=${1#v}
+  local b=${2#v}
+  local a1 a2 a3 b1 b2 b3
+  IFS=. read -r a1 a2 a3 <<< "$a"
+  IFS=. read -r b1 b2 b3 <<< "$b"
+  a1=${a1:-0}; a2=${a2:-0}; a3=${a3:-0}
+  b1=${b1:-0}; b2=${b2:-0}; b3=${b3:-0}
+  if (( a1 != b1 )); then (( a1 > b1 )); return $?; fi
+  if (( a2 != b2 )); then (( a2 > b2 )); return $?; fi
+  (( a3 > b3 ))
+}
+
+check_for_updates() {
+  local current="${REPO_REF:-}"
+  [[ "${XSHIP_NO_UPDATE_CHECK:-0}" == "1" || -n "${CI:-}" ]] && return 0
+  [[ "$current" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+  if [[ "${XSHIP_FORCE_UPDATE_CHECK:-0}" != "1" ]] && ! [[ -t 0 && -t 1 ]]; then
+    return 0
+  fi
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -h|--help|--json|--non-interactive) return 0 ;;
+    esac
+  done
+
+  local cache_file="${XSHIP_UPDATE_CACHE_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/xship/latest_version}"
+  local now
+  now=$(date +%s)
+  local latest=""
+  local cached_at=0
+
+  if [[ -f "$cache_file" ]]; then
+    {
+      read -r cached_at || true
+      read -r latest || true
+    } < "$cache_file"
+  fi
+
+  if [[ ! "$cached_at" =~ ^[0-9]+$ ]] || (( now - cached_at >= 86400 )) || [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if command -v curl >/dev/null 2>&1; then
+      local owner="${REPO_OWNER:-IOSTimor}"
+      local repo="${REPO_NAME:-xship}"
+      local url="${XSHIP_UPDATE_CHECK_URL:-https://api.github.com/repos/${owner}/${repo}/tags?per_page=20}"
+      local body=""
+      body=$(curl -fsSL --connect-timeout 2 --max-time 3 -H "Accept: application/vnd.github+json" "$url" 2>/dev/null || true)
+      if [[ -n "$body" ]]; then
+        local best="" tag=""
+        while IFS= read -r tag; do
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+          if [[ -z "$best" ]] || version_gt "$tag" "$best"; then
+            best="$tag"
+          fi
+        done < <(printf '%s\n' "$body" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -u)
+        if [[ -n "$best" ]]; then
+          latest="$best"
+          mkdir -p "$(dirname "$cache_file")" 2>/dev/null || true
+          printf '%s\n%s\n' "$now" "$latest" > "$cache_file" 2>/dev/null || true
+        fi
+      fi
+    fi
+  fi
+
+  [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+  version_gt "$latest" "$current" || return 0
+
+  printf 'New version of %s available: %s -> %s\n' "$SCRIPT_NAME" "$current" "$latest" >&2
+  if command -v brew >/dev/null 2>&1; then
+    printf 'Update now via Homebrew (brew update && brew upgrade %s)? [y/N]: ' "$SCRIPT_NAME" >&2
+    local reply=""
+    read -r reply || true
+    if [[ "$reply" == "y" || "$reply" == "Y" ]]; then
+      if brew update && brew upgrade "$SCRIPT_NAME"; then
+        printf 'Updated %s to %s.\n' "$SCRIPT_NAME" "$latest" >&2
+        if [[ "${XSHIP_UPDATE_NO_REEXEC:-0}" != "1" ]] && command -v "$SCRIPT_NAME" >/dev/null 2>&1; then
+          exec "$SCRIPT_NAME" "$@"
+        fi
+      else
+        printf 'Homebrew update failed; continuing with %s.\n' "$current" >&2
+      fi
+    fi
+  else
+    printf 'Run `brew update && brew upgrade %s` to update (set XSHIP_NO_UPDATE_CHECK=1 to disable).\n' "$SCRIPT_NAME" >&2
+  fi
+}
+
+check_for_updates "$@"
+
 MODE=install
 RELEASE_COMMAND=""
 case "${1:-}" in

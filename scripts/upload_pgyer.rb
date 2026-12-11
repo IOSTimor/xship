@@ -209,23 +209,95 @@ class PgyerUploader
     end
   end
 
-  def self.resolve_api_key(cli_key: nil, project_dir: nil, ipa_path: nil)
+  def self.parse_api_key_entries(raw)
+    raw.to_s.split(',').filter_map do |segment|
+      item = segment.strip
+      next if item.empty?
+
+      if item.include?(':')
+        label, value = item.split(':', 2)
+        label = label.strip
+        value = value.strip
+        next if value.empty?
+
+        { label: label.empty? ? nil : label, key: value }
+      else
+        { label: nil, key: item }
+      end
+    end
+  end
+
+  def self.mask_api_key(key)
+    text = key.to_s
+    return '****' if text.length <= 6
+
+    "#{text[0, 4]}...#{text[-4, 4]}"
+  end
+
+  def self.resolve_api_key(cli_key: nil, project_dir: nil, ipa_path: nil, interactive: true)
+    raw = nil
+    source = nil
+
     if present?(cli_key)
-      return { key: cli_key.strip, source: 'cli' }
+      raw = cli_key.strip
+      source = 'cli'
+    elsif present?(ENV['PGYER_API_KEY'])
+      raw = ENV['PGYER_API_KEY'].strip
+      source = 'env'
+    else
+      candidate_env_files(project_dir: project_dir, ipa_path: ipa_path).each do |env_file|
+        next unless File.file?(env_file)
+
+        value = read_dotenv_value(env_file, 'PGYER_API_KEY')
+        if present?(value)
+          raw = value
+          source = env_file
+          break
+        end
+      end
     end
 
-    if present?(ENV['PGYER_API_KEY'])
-      return { key: ENV['PGYER_API_KEY'].strip, source: 'env' }
+    return nil unless present?(raw)
+
+    entries = parse_api_key_entries(raw)
+    return nil if entries.empty?
+
+    selected =
+      if entries.length == 1
+        entries.first
+      else
+        select_api_key_entry(entries, source: source, interactive: interactive)
+      end
+
+    { key: selected[:key], label: selected[:label], source: source }
+  end
+
+  def self.select_api_key_entry(entries, source:, interactive:)
+    can_prompt = interactive && !ENV['CI'] &&
+                 (($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_PGYER_PROMPT'] == '1')
+    unless can_prompt
+      raise Error, "Multiple Pgyer API keys found (#{entries.length} via #{source}). Specify a single key with --pgyer-api-key in non-interactive mode."
     end
 
-    candidate_env_files(project_dir: project_dir, ipa_path: ipa_path).each do |env_file|
-      next unless File.file?(env_file)
-
-      value = read_dotenv_value(env_file, 'PGYER_API_KEY')
-      return { key: value, source: env_file } if present?(value)
+    lines = entries.each_with_index.map do |entry, index|
+      masked = mask_api_key(entry[:key])
+      display = entry[:label] ? "#{entry[:label]} (#{masked})" : masked
+      tag = index.zero? ? ' [default]' : ''
+      "  #{index + 1}. #{display}#{tag}"
     end
 
-    nil
+    $stdout.puts "Multiple Pgyer API keys found (via #{source}):\n#{lines.join("\n")}"
+    loop do
+      $stdout.print "Select Pgyer API key [1-#{entries.length}, Enter for 1]: "
+      $stdout.flush
+      input = $stdin.gets
+      return entries.first if input.nil? || input.strip.empty?
+
+      index = Integer(input.strip, 10) rescue nil
+      return entries[index - 1] if index && index.between?(1, entries.length)
+
+      $stdout.puts "Enter a number from 1 to #{entries.length}, or press Enter for default."
+    end
   end
 
   def self.candidate_env_files(project_dir: nil, ipa_path: nil)
@@ -287,8 +359,13 @@ class PgyerUploader
     !value.nil? && !value.to_s.strip.empty?
   end
 
-  def self.validate_options!(api_key: nil, project_dir: nil, ipa_path: nil, install_type: nil, password: nil)
-    resolved = resolve_api_key(cli_key: api_key, project_dir: project_dir, ipa_path: ipa_path)
+  def self.validate_options!(api_key: nil, project_dir: nil, ipa_path: nil, install_type: nil, password: nil, interactive: true)
+    resolved = resolve_api_key(
+      cli_key: api_key,
+      project_dir: project_dir,
+      ipa_path: ipa_path,
+      interactive: interactive
+    )
     unless resolved
       raise Error, 'Pgyer API key not found. Set PGYER_API_KEY, add it to fastlane/.env, or pass --pgyer-api-key.'
     end
@@ -301,6 +378,7 @@ class PgyerUploader
 
     {
       api_key: resolved[:key],
+      api_key_label: resolved[:label],
       api_key_source: resolved[:source],
       install_type: normalized_type,
       password: present?(resolved_password) ? resolved_password : nil
@@ -319,6 +397,7 @@ class PgyerUploader
       poll_timeout: DEFAULT_POLL_TIMEOUT,
       poll_interval: DEFAULT_POLL_INTERVAL,
       wait: true,
+      interactive: true,
       dry_run: false
     }
 
@@ -360,6 +439,9 @@ class PgyerUploader
       options.on('--api-base URL', 'Override Pgyer API base URL (default: https://api.pgyer.com)') do |value|
         @options[:api_base] = value
       end
+      options.on('--non-interactive', 'Fail instead of prompting when multiple API keys are configured') do
+        @options[:interactive] = false
+      end
       options.on('--dry-run', 'Validate IPA, options, and API key without uploading') do
         @options[:dry_run] = true
       end
@@ -367,6 +449,18 @@ class PgyerUploader
         puts options
         return
       end
+      options.separator ''
+      options.separator 'Environment:'
+      options.separator '    PGYER_API_KEY       API v2 key (comma-separated for multiple, e.g. "work:key1,personal:key2"; fallback: fastlane/.env)'
+      options.separator '    PGYER_DESC          Default update description'
+      options.separator '    PGYER_INSTALL_TYPE  Default install type (1/2/3 or public/password/invite)'
+      options.separator '    PGYER_PASSWORD      Default install password when install-type is 2/password'
+      options.separator '    PGYER_CHANNEL       Default channel shortcut'
+      options.separator ''
+      options.separator 'Examples:'
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA build\""
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --install-type password --password 1234"
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --dry-run"
     end
 
     arguments = parser.parse(argv)
@@ -388,7 +482,8 @@ class PgyerUploader
       project_dir: @options[:project_dir],
       ipa_path: @ipa_path,
       install_type: @options[:install_type],
-      password: @options[:password]
+      password: @options[:password],
+      interactive: @options[:interactive]
     )
 
     api_key = validated[:api_key]
@@ -398,10 +493,11 @@ class PgyerUploader
     channel = self.class.present?(@options[:channel]) ? @options[:channel] : ENV['PGYER_CHANNEL']
     file_name = File.basename(@ipa_path)
     file_size = File.size(@ipa_path)
+    key_info = validated[:api_key_label] ? "#{validated[:api_key_label]}, via #{validated[:api_key_source]}" : "via #{validated[:api_key_source]}"
 
     puts "Pgyer Upload"
     puts "IPA: #{@ipa_path} (#{format('%.2f', file_size.to_f / (1024 * 1024))} MB)"
-    puts "API Key: (set via #{validated[:api_key_source]})"
+    puts "API Key: (set #{key_info})"
     puts "Install Type: #{install_type}"
     puts "Channel: #{channel}" if self.class.present?(channel)
     puts "Description: #{desc}" if self.class.present?(desc)

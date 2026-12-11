@@ -74,6 +74,12 @@ bash scripts/install.sh build /path/to/app --workspace ios/MyApp.xcworkspace --s
 bash scripts/install.sh build /path/to/app --export-method ad-hoc --output-dir artifacts/ipa
 ```
 
+导出 Ad Hoc 包并直接上传到蒲公英（需配置 `PGYER_API_KEY`）：
+
+```bash
+xship build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+```
+
 查看全部参数：
 
 ```bash

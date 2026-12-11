@@ -265,6 +265,23 @@ if not os.environ.get('MISSING_IPA'):
         self.assertIn(f'Xcode: {xcode26}',result.stdout)
         self.assertEqual(json.loads(self.capture.read_text())['developer_dir'],str(xcode26))
 
+    def test_multiple_xcode_prompts_interactively(self):
+        apps=self.root/'Apps'
+        xcode16=apps/'Xcode-16.4.app/Contents/Developer'
+        xcode26=apps/'Xcode-26.3.app/Contents/Developer'
+        xcode16.mkdir(parents=True)
+        xcode26.mkdir(parents=True)
+        env=dict(self.env,XSHIP_XCODE_APPS_DIR=str(apps),XSHIP_FORCE_XCODE_PROMPT='1')
+        env.pop('DEVELOPER_DIR',None)
+        env.pop('CI',None)
+        result=subprocess.run(
+            ['ruby',str(BUILDER),str(self.app),'--dry-run'],
+            cwd=self.root,env=env,input='2\n',text=True,capture_output=True,timeout=30
+        )
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('Multiple Xcode versions found:',result.stdout)
+        self.assertIn(f'Xcode: {xcode26}',result.stdout)
+
 
 if __name__=='__main__':
     unittest.main(verbosity=2)

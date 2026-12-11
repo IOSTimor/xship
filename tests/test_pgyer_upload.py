@@ -366,6 +366,44 @@ class PgyerUploadTests(unittest.TestCase):
         self.assertNotEqual(api_err.returncode, 0)
         self.assertIn('Pgyer getCOSToken failed (code 1001): Invalid api key', api_err.stderr)
 
+    def test_multiple_comma_separated_api_keys_prompt_and_redact(self):
+        multi_env = dict(
+            self.env,
+            PGYER_API_KEY='work:abcd111122223333wxyz,personal:efgh444455556666mnop',
+            XSHIP_FORCE_PGYER_PROMPT='1',
+        )
+        multi_env.pop('CI', None)
+
+        # Interactive selection picks #2 (personal) and never leaks raw keys
+        res = subprocess.run(
+            ['bash', str(INSTALLER), 'pgyer', str(self.ipa), '--dry-run'],
+            cwd=self.root,
+            env=multi_env,
+            input='2\n',
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('Multiple Pgyer API keys found (via env):', res.stdout)
+        self.assertIn('1. work (abcd...wxyz) [default]', res.stdout)
+        self.assertIn('2. personal (efgh...mnop)', res.stdout)
+        self.assertIn('API Key: (set personal, via env)', res.stdout)
+        self.assertNotIn('abcd111122223333wxyz', res.stdout + res.stderr)
+        self.assertNotIn('efgh444455556666mnop', res.stdout + res.stderr)
+
+        # Non-interactive mode rejects ambiguous multiple keys
+        non_int = subprocess.run(
+            ['bash', str(INSTALLER), 'pgyer', str(self.ipa), '--non-interactive', '--dry-run'],
+            cwd=self.root,
+            env=multi_env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(non_int.returncode, 0)
+        self.assertIn('Multiple Pgyer API keys found', non_int.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

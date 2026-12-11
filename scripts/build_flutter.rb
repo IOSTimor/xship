@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'open3'
 require 'optparse'
 require 'shellwords'
 
@@ -20,6 +21,7 @@ class FlutterIpaBuilder
       clean: false,
       skip_pub_get: false,
       fvm: false,
+      interactive: true,
       inspect: true,
       pgyer: false,
       pgyer_wait: true,
@@ -48,6 +50,7 @@ class FlutterIpaBuilder
       options.on('--flutter-bin PATH', 'Path to a specific flutter executable') { |value| @options[:flutter_bin] = value }
       options.on('--fvm', 'Run Flutter through `fvm flutter`') { @options[:fvm] = true }
       options.on('--xcode VERSION_OR_PATH', 'Select Xcode by version (e.g. 26, 27.2) or .app path via DEVELOPER_DIR') { |value| @options[:xcode] = value }
+      options.on('--non-interactive', 'Do not prompt when multiple Xcode versions are installed') { @options[:interactive] = false }
       options.on('--clean', 'Run `flutter clean` before building') { @options[:clean] = true }
       options.on('--skip-pub-get', 'Skip `flutter pub get` before building') { @options[:skip_pub_get] = true }
       options.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
@@ -60,6 +63,10 @@ class FlutterIpaBuilder
       options.on('--no-pgyer-wait', 'Do not wait for Pgyer to finish processing after upload') { @options[:pgyer_wait] = false }
       options.on('--dry-run', 'Validate project and print the build commands without running Flutter') { @options[:dry_run] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
+      options.separator ''
+      options.separator 'Examples:'
+      options.separator "    #{name} flutter /path/to/flutter-app --export-method ad-hoc"
+      options.separator "    #{name} flutter /path/to/flutter-app --export-method ad-hoc --pgyer --pgyer-desc \"QA build\""
     end
 
     arguments = parser.parse(argv)
@@ -72,7 +79,7 @@ class FlutterIpaBuilder
     @root = File.expand_path(arguments.first || '.')
     validate_project!
     validate_options!
-    @developer_dir = resolve_developer_dir(@options[:xcode]) if @options[:xcode]
+    @developer_dir = resolve_or_prompt_developer_dir
     if !@options[:pgyer] && (!@options[:pgyer_wait] || %i[pgyer_api_key pgyer_desc pgyer_install_type pgyer_password pgyer_channel].any? { |k| @options[k] })
       raise Error, '--pgyer-* options require --pgyer'
     end
@@ -81,6 +88,68 @@ class FlutterIpaBuilder
   end
 
   private
+
+  def installed_xcode_apps
+    apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
+    Dir.glob(File.join(apps_dir, 'Xcode*.app'))
+       .select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }
+       .sort
+  end
+
+  def xcode_short_version(app_path)
+    plist = File.join(app_path, 'Contents', 'Info.plist')
+    return nil unless File.file?(plist)
+
+    stdout, status = Open3.capture2('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', plist)
+    return nil unless status.success?
+
+    ver = stdout.strip
+    ver.empty? ? nil : ver
+  rescue StandardError
+    nil
+  end
+
+  def active_developer_dir
+    stdout, status = Open3.capture2('xcode-select', '-p')
+    status.success? ? stdout.strip : nil
+  rescue StandardError
+    nil
+  end
+
+  def resolve_or_prompt_developer_dir
+    return resolve_developer_dir(@options[:xcode]) if @options[:xcode]
+    return nil if ENV['DEVELOPER_DIR'] && !ENV['DEVELOPER_DIR'].strip.empty?
+
+    apps = installed_xcode_apps
+    return nil if apps.length <= 1
+    return nil unless @options[:interactive] && !ENV['CI']
+
+    interactive_io = ($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_XCODE_PROMPT'] == '1'
+    return nil unless interactive_io
+
+    current = active_developer_dir
+    default_index = apps.index { |app| File.join(app, 'Contents', 'Developer') == current } || 0
+
+    lines = apps.each_with_index.map do |app, index|
+      version = xcode_short_version(app)
+      label = version ? "#{File.basename(app)} (#{version})" : File.basename(app)
+      tag = (index == default_index) ? ' [default]' : ''
+      "  #{index + 1}. #{label}#{tag}"
+    end
+
+    $stdout.puts "Multiple Xcode versions found:\n#{lines.join("\n")}"
+    loop do
+      $stdout.print "Select Xcode [1-#{apps.length}, Enter for #{default_index + 1}]: "
+      $stdout.flush
+      input = $stdin.gets
+      return File.join(apps[default_index], 'Contents', 'Developer') if input.nil? || input.strip.empty?
+
+      index = Integer(input.strip, 10) rescue nil
+      return File.join(apps[index - 1], 'Contents', 'Developer') if index && index.between?(1, apps.length)
+
+      $stdout.puts "Enter a number from 1 to #{apps.length}, or press Enter for default."
+    end
+  end
 
   def resolve_developer_dir(selector)
     raise Error, 'Empty value for --xcode' if selector.to_s.strip.empty?
@@ -192,7 +261,8 @@ class FlutterIpaBuilder
     puts "Xcode: #{@developer_dir}" if @developer_dir
     puts "Output: #{@output_dir}"
     if @pgyer_config
-      puts "Pgyer: enabled (API key via #{@pgyer_config[:api_key_source]}, install type: #{@pgyer_config[:install_type]})"
+      key_info = @pgyer_config[:api_key_label] ? "#{@pgyer_config[:api_key_label]}, via #{@pgyer_config[:api_key_source]}" : "via #{@pgyer_config[:api_key_source]}"
+      puts "Pgyer: enabled (API key #{key_info}, install type: #{@pgyer_config[:install_type]})"
     end
     commands.each_with_index do |command, index|
       puts "Step #{index + 1}: #{command.shelljoin}"
@@ -239,7 +309,8 @@ class FlutterIpaBuilder
       api_key: @options[:pgyer_api_key],
       project_dir: @root,
       install_type: @options[:pgyer_install_type],
-      password: @options[:pgyer_password]
+      password: @options[:pgyer_password],
+      interactive: @options[:interactive]
     )
   rescue PgyerUploader::Error => e
     raise Error, e.message
@@ -256,12 +327,14 @@ class FlutterIpaBuilder
   def upload_to_pgyer!(ipa_path)
     uploader = load_pgyer_uploader!
     args = [ipa_path, '--project-dir', @root]
-    args += ['--api-key', @options[:pgyer_api_key]] if @options[:pgyer_api_key]
+    resolved_key = @pgyer_config ? @pgyer_config[:api_key] : @options[:pgyer_api_key]
+    args += ['--api-key', resolved_key] if resolved_key
     args += ['--desc', @options[:pgyer_desc]] if @options[:pgyer_desc]
     args += ['--install-type', @options[:pgyer_install_type]] if @options[:pgyer_install_type]
     args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
     args << '--no-wait' unless @options[:pgyer_wait]
+    args << '--non-interactive' unless @options[:interactive]
     uploader.new(args)
   rescue PgyerUploader::Error => e
     raise Error, e.message

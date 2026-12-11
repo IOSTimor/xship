@@ -13,6 +13,7 @@
 - [3. 项目路径怎么填](#3-项目路径怎么填)
 - [4. 原生 iOS 本地打 IPA（无需 API 认证）](#4-原生-ios-本地打-ipa无需-api-认证)
 - [5. Flutter 独立打包 CI 命令（无需 Fastlane）](#5-flutter-独立打包-ci-命令无需-fastlane)
+  - [5.1 上传到蒲公英（Pgyer）](#51-上传到蒲公英pgyer)
 - [6. 发布前的一次性配置](#6-发布前的一次性配置)
 - [7. 上传 TestFlight](#7-上传-testflight)
 - [8. 上传描述和截图](#8-上传描述和截图)
@@ -30,6 +31,7 @@
 | 原生 iOS 打本地包 | `xship build` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 构建并导出本地 IPA，完成后自动展示版本与域名核对表 |
 | Flutter 独立打 IPA | `xship flutter` | 不需要 | 不需要 API Key；仍需 Xcode 签名 | 通过 `flutter build ipa` 导出 IPA，完成后自动展示核对表 |
 | 验包（版本/签名/域名） | `xship inspect <xxx.ipa>` | 不需要 | 不需要 | 解析 IPA 版本、签名、环境及内置域名/接口地址，支持 CI 护栏 |
+| 上传蒲公英（内测分发） | `xship pgyer <xxx.ipa>` 或 `build/flutter --pgyer` | 不需要 | 不需要 Apple Key；需 `PGYER_API_KEY` | 通过蒲公英 API v2 流式上传 IPA（带实时进度条），输出下载短链与二维码 |
 | 初始化发布模板 | `xship init "/项目目录"` | 这是初始化动作 | 初始化时不需要 | 写入 `fastlane/` 发布配置模板 |
 | 上传 TestFlight | `xship testflight` | 需要 | 需要 | 构建 App Store 包并上传 |
 | 上传描述／截图 | `xship metadata` | 需要 | 需要 | 更新线上素材，不上传 IPA |
@@ -55,6 +57,8 @@ Homebrew 会自动添加 `IOSTimor/homebrew-tap` 并一并安装所需的 Ruby �
 brew update
 brew upgrade xship
 ```
+
+> 交互式终端运行命令时，`xship` 每 24 小时会自动检查一次是否有新版本，并在发现新版本时询问是否立即通过 Homebrew 升级；如需关闭可设置 `export XSHIP_NO_UPDATE_CHECK=1`（CI 与 `--non-interactive` 模式下默认不弹窗）。
 
 查看已安装版本及帮助：
 
@@ -175,6 +179,47 @@ xship flutter "/path/to/flutter-app" \
       --build-number ${{ github.run_number }} \
       --output-dir ./artifacts
 ```
+
+### 5.1 上传到蒲公英（Pgyer）
+
+无需初始化 Fastlane 模板，支持 **单独上传已有 IPA** 或在 `build` / `flutter` 时 **一键打包并上传**，终端实时展示上传进度条、下载短链和二维码链接。
+
+**1）配置蒲公英 API Key（API v2，仅需一个 Key）**
+
+在蒲公英官网「账号设置 → API 信息」获取 API Key，按以下优先级读取（任选一种即可）：
+
+1. 命令行临时传参：`--api-key` / `--pgyer-api-key`
+2. 环境变量（推荐，本机 `~/.zshrc` 或 CI Secret）：
+   ```bash
+   # 单个账号（不询问，直接使用）
+   export PGYER_API_KEY="你的蒲公英API_KEY"
+
+   # 多个账号用逗号分隔（上传时自动交互询问选哪一个，可选“名称:key”方便辨认）
+   export PGYER_API_KEY="公司:key1,个人:key2"
+   ```
+3. 项目级配置：在项目目录 `fastlane/.env` 中写入 `PGYER_API_KEY=你的蒲公英API_KEY`
+
+**2）常用操作命令**
+
+```bash
+# 单独上传已有 IPA
+xship pgyer ./build/MyApp.ipa --desc "修复登录闪退，优化首页加载"
+
+# 设置密码安装 / 指定渠道
+xship pgyer ./build/MyApp.ipa --desc "内部测试包" --install-type password --password 1234 --channel qa-team
+
+# 原生 iOS 一键打包并上传蒲公英（注意参数是 --pgyer-desc）
+xship build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+
+# Flutter 一键打包并上传蒲公英
+xship flutter /path/to/flutter-app --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+
+# 仅校验参数与 API Key 是否就绪（不实际打包/上传）
+xship pgyer ./build/MyApp.ipa --dry-run
+xship build /path/to/app --export-method ad-hoc --pgyer --dry-run
+```
+
+> 说明：蒲公英内测分发需使用 `ad-hoc`、`enterprise` 或 `development` 导出方式；传入 `--export-method app-store --pgyer` 会在编译前直接拦截报错。
 
 ## 6. 发布前的一次性配置
 
@@ -328,9 +373,10 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 | `--version` / `-v` | 打印当前 `xship` 版本号 |
 | `docs` | `--url`（只输出文档链接）、`--help` |
 | `init` | `--force`、`--project`、`--workspace`、`--scheme`、`--app-name`、`--skip-generate-env` |
-| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--no-inspect`、`--dry-run` |
-| `flutter` | `--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--no-inspect`、`--dry-run` |
+| `build` | `--project` 或 `--workspace`、`--scheme`、`--configuration`、`--xcode`、`--export-method`、`--output-dir`、`--non-interactive`、`--no-provisioning-updates`、`--no-inspect`、`--pgyer`、`--pgyer-api-key`、`--pgyer-desc`、`--pgyer-install-type`、`--pgyer-password`、`--pgyer-channel`、`--no-pgyer-wait`、`--dry-run` |
+| `flutter` | `--export-method`、`--export-options-plist`、`--flavor`、`--target`、`--build-name`、`--build-number`、`--dart-define`、`--dart-define-from-file`、`--xcode`、`--non-interactive`、`--fvm`、`--flutter-bin`、`--output-dir`、`--clean`、`--skip-pub-get`、`--no-inspect`、`--pgyer`、`--pgyer-api-key`、`--pgyer-desc`、`--pgyer-install-type`、`--pgyer-password`、`--pgyer-channel`、`--no-pgyer-wait`、`--dry-run` |
 | `inspect` | `--forbid-host HOST`（命中则失败）、`--expect-host HOST`（缺失则失败）、`--all-domains`、`--json` |
+| `pgyer` | `--api-key`／`--pgyer-api-key`、`--project-dir`、`--desc`／`--pgyer-desc`、`--install-type`（`1`/`public`、`2`/`password`、`3`/`invite`）、`--password`、`--channel`、`--poll-timeout`、`--poll-interval`、`--wait`／`--no-wait`、`--dry-run` |
 | `testflight` | `--app-identifier`、`--scheme`、`--project`、`--workspace`、`--configuration`、`--version`、`--build-number`、`--changelog`、`--groups`、`--testers`、`--external`、`--wait`／`--no-wait`、`--non-interactive`、`--dry-run` |
 | `metadata` | `--app-identifier`、`--metadata`／`--no-metadata`、`--screenshots`／`--no-screenshots`、`--non-interactive`、`--dry-run` |
 | `submit` | 必填 `--version` 和 `--build-number`；可选 `--app-identifier`、`--metadata`、`--screenshots`、`--automatic-release`、`--non-interactive`、`--dry-run` |
@@ -350,5 +396,7 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 | 签名／profile 错误 | 在 Xcode 检查 Team、证书、profile 和设备；上传 API Key 不等于签名证书 |
 | `no screenshot files` | 提供 png/jpg/jpeg 图片；不上传截图可加 `--no-screenshots` |
 | submit 提示缺少版本／构建号 | 从 App Store Connect 确认要提交的值，并同时提供 `--version` 和 `--build-number` |
+| `Pgyer API key not found` | 配置环境变量 `PGYER_API_KEY`、写入项目 `fastlane/.env`，或传 `--api-key`／`--pgyer-api-key` |
+| `Cannot upload an app-store IPA to Pgyer` | 蒲公英不支持直接安装 `app-store` 包，改用 `--export-method ad-hoc`、`enterprise` 或 `development` |
 
 更多背景：[认证指南](authentication.md)、[本地打包说明](one_command_ipa.md)、[发布命令说明](release_commands.md)、[故障排查](troubleshooting.md)。
