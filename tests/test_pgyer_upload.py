@@ -40,7 +40,7 @@ class PgyerUploadTests(unittest.TestCase):
     def test_help_and_top_level_usage(self):
         top = self.run_cli('--help')
         self.assertEqual(top.returncode, 0, top.stderr)
-        self.assertIn('Pgyer: xship pgyer <IPA_PATH> [options]', top.stdout)
+        self.assertIn('xship pgyer <IPA_PATH> [options]', top.stdout)
 
         sub = self.run_cli('pgyer', '--help')
         self.assertEqual(sub.returncode, 0, sub.stderr)

@@ -173,16 +173,56 @@ if [[ "$MODE" != "install" && -z "$TARGET_DIR" ]]; then
   TARGET_DIR=.
 fi
 if [[ "$TARGET_DIR" == "--help" || "$TARGET_DIR" == "-h" ]]; then
-  echo "Usage: ${SCRIPT_NAME} init /path/to/your/ios-project [options]"
-  echo "Version: ${SCRIPT_NAME} --version|-v"
-  echo "Docs: ${SCRIPT_NAME} docs [--url]"
-  echo "Build: ${SCRIPT_NAME} build [PROJECT_DIRECTORY] [options]"
-  echo "Flutter: ${SCRIPT_NAME} flutter [PROJECT_DIRECTORY] [options]"
-  echo "Inspect: ${SCRIPT_NAME} inspect <IPA_PATH> [options]"
-  echo "Pgyer: ${SCRIPT_NAME} pgyer <IPA_PATH> [options]"
-  echo "Release: ${SCRIPT_NAME} testflight|metadata|submit [PROJECT_DIRECTORY] [options]"
-  echo "Use ${SCRIPT_NAME} COMMAND --help for command-specific options."
-  echo "Options: --force --project PATH --workspace PATH --scheme NAME --app-name NAME --skip-generate-env"
+  cat <<EOF
+Usage: ${SCRIPT_NAME} <COMMAND> [ARGS] [options]
+
+Commands:
+  ${SCRIPT_NAME} build [PROJECT_DIR] [options]        原生 iOS 打包导出 IPA（自动识别 Xcode / Scheme）
+  ${SCRIPT_NAME} flutter [PROJECT_DIR] [options]      Flutter iOS 打包导出 IPA（flutter build ipa）
+  ${SCRIPT_NAME} inspect <IPA_PATH> [options]         验包：查看版本、签名信息及内置域名/接口地址
+  ${SCRIPT_NAME} pgyer <IPA_PATH> [options]           上传已有 IPA 到蒲公英（API v2，支持进度条）
+  ${SCRIPT_NAME} init <PROJECT_DIR> [options]         初始化 Fastlane 发布配置模板
+  ${SCRIPT_NAME} testflight [PROJECT_DIR] [options]   打包并上传到 TestFlight
+  ${SCRIPT_NAME} metadata [PROJECT_DIR] [options]     上传 App Store 应用描述与截图素材
+  ${SCRIPT_NAME} submit [PROJECT_DIR] [options]       选择已有构建提交 App Store 审核
+  ${SCRIPT_NAME} docs [--url]                         在浏览器打开操作手册（--url 仅输出链接）
+  ${SCRIPT_NAME} --version | -v                       查看当前 xship 版本号
+
+Common Examples:
+  # 1. 原生 iOS 打包（多 Xcode 自动询问；也可用 --xcode 26 指定）
+  ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --output-dir ./build
+
+  # 2. 原生 iOS / Flutter 打包并直接上传蒲公英
+  ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "更新说明"
+  ${SCRIPT_NAME} flutter /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "更新说明"
+
+  # 3. 单独上传已有 IPA 到蒲公英（支持密码安装 / 渠道）
+  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "更新说明"
+  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "内测包" --install-type password --password 1234 --channel qa
+
+  # 4. 验包（核对版本、签名、内置域名，支持 CI 护栏）
+  ${SCRIPT_NAME} inspect ./build/MyApp.ipa --forbid-host dev.example.com
+
+  # 5. App Store 发布流程（需先 init 并配置 fastlane/.env）
+  ${SCRIPT_NAME} init /path/to/app
+  ${SCRIPT_NAME} testflight /path/to/app --version 1.0.0 --build-number 1
+  ${SCRIPT_NAME} metadata /path/to/app --screenshots
+  ${SCRIPT_NAME} submit /path/to/app --version 1.0.0 --build-number 1
+
+Environment Variables:
+  PGYER_API_KEY           蒲公英 API v2 Key（多个用逗号分隔，如 "公司:key1,个人:key2"，也可写在 fastlane/.env）
+  PGYER_DESC              默认蒲公英更新说明（命令行 --desc / --pgyer-desc 优先）
+  PGYER_INSTALL_TYPE      默认安装方式：1/public（公开）、2/password（密码）、3/invite（邀请）
+  PGYER_PASSWORD          默认安装密码（install-type 为 2/password 时使用）
+  PGYER_CHANNEL           默认蒲公英渠道短链
+  XSHIP_NO_UPDATE_CHECK   设为 1 可关闭自动检查新版本提示
+
+Tips:
+  - 任意命令加 --dry-run 可仅预览执行计划与校验配置，不实际打包或上传
+  - 任意命令加 --non-interactive 可用于 CI/脚本（不弹出交互询问）
+  - 升级最新版：brew update && brew upgrade ${SCRIPT_NAME}
+  - 查看子命令全部参数：${SCRIPT_NAME} <COMMAND> --help
+EOF
   exit 0
 fi
 
