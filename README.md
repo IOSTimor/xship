@@ -60,6 +60,23 @@ xship flutter /path/to/your/flutter-app \
 
 Supports `--export-options-plist`, `--target`, repeatable `--dart-define` / `--dart-define-from-file`, `--xcode 26|27|/Applications/Xcode.app`, `--fvm`, `--flutter-bin`, `--clean`, `--skip-pub-get`, and `--dry-run`.
 
+### Upload IPA to Pgyer (蒲公英)
+
+Upload an existing IPA with streaming progress via Pgyer API v2, or append `--pgyer` to `xship build` / `xship flutter` to build and upload in one command:
+
+```bash
+export PGYER_API_KEY="your_pgyer_api_key"
+
+# Upload an existing IPA
+xship pgyer ./build/MyApp.ipa --desc "QA build"
+
+# Build and upload directly (iOS or Flutter)
+xship build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "QA build"
+xship flutter /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "QA build"
+```
+
+API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fastlane/.env`. Supports `--install-type` (`1`/public, `2`/password, `3`/invite), `--password`, `--channel`, `--no-wait`, and `--dry-run`.
+
 ### Quick Start
 
 Install with Homebrew:
@@ -265,6 +282,23 @@ bash scripts/install.sh build /你的/iOS项目目录
 会自动优先选择 workspace，读取 Xcode 的真实 scheme、Team 和签名配置，输出到目标项目的 `build/`。存在多个 App 时提示选择；CI 可使用 `--non-interactive --scheme MyApp`。若缺少 fastlane 且已安装 Homebrew，会自动安装 fastlane。已有 Fastfile 和环境配置不会改写，Xcode 签名及项目依赖仍需正常。
 
 添加 `--dry-run` 可先查看识别结果。详见[一键打包说明](docs/one_command_ipa.md)。Homebrew v1.3.1 起可直接执行 `xship build /你的/iOS项目目录`，Ruby、fastlane 和打包脚本会一并安装。
+
+### 打包上传到蒲公英（Pgyer）
+
+支持通过蒲公英 API v2 单独上传已有 IPA，或在 `xship build` / `xship flutter` 后直接加 `--pgyer` 一键打包上传，终端实时显示上传进度条与下载短链：
+
+```bash
+export PGYER_API_KEY="你的蒲公英API_KEY"
+
+# 单独上传已有 IPA
+xship pgyer ./build/MyApp.ipa --desc "修复登录问题"
+
+# 原生 iOS / Flutter 一键打包并上传
+xship build /你的/iOS项目目录 --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+xship flutter /你的/Flutter项目目录 --export-method ad-hoc --pgyer --pgyer-desc "测试包"
+```
+
+认证读取优先级：`--pgyer-api-key` > 环境变量 `PGYER_API_KEY` > 项目 `fastlane/.env` 中的 `PGYER_API_KEY`。支持 `--install-type`（`1` 公开 / `2` 密码安装 / `3` 邀请安装）、`--password`、`--channel`、`--no-wait` 和 `--dry-run`。
 
 ### 快速开始
 

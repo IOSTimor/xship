@@ -21,6 +21,8 @@ class FlutterIpaBuilder
       skip_pub_get: false,
       fvm: false,
       inspect: true,
+      pgyer: false,
+      pgyer_wait: true,
       dry_run: false
     }
     name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
@@ -49,6 +51,13 @@ class FlutterIpaBuilder
       options.on('--clean', 'Run `flutter clean` before building') { @options[:clean] = true }
       options.on('--skip-pub-get', 'Skip `flutter pub get` before building') { @options[:skip_pub_get] = true }
       options.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
+      options.on('--pgyer', '--upload-pgyer', 'Upload the exported IPA to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
+      options.on('--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') { |value| @options[:pgyer_api_key] = value }
+      options.on('--pgyer-desc TEXT', 'Pgyer build update description') { |value| @options[:pgyer_desc] = value }
+      options.on('--pgyer-install-type TYPE', 'Pgyer install type: 1/public, 2/password, or 3/invite') { |value| @options[:pgyer_install_type] = value }
+      options.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |value| @options[:pgyer_password] = value }
+      options.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |value| @options[:pgyer_channel] = value }
+      options.on('--no-pgyer-wait', 'Do not wait for Pgyer to finish processing after upload') { @options[:pgyer_wait] = false }
       options.on('--dry-run', 'Validate project and print the build commands without running Flutter') { @options[:dry_run] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
     end
@@ -64,6 +73,10 @@ class FlutterIpaBuilder
     validate_project!
     validate_options!
     @developer_dir = resolve_developer_dir(@options[:xcode]) if @options[:xcode]
+    if !@options[:pgyer] && (!@options[:pgyer_wait] || %i[pgyer_api_key pgyer_desc pgyer_install_type pgyer_password pgyer_channel].any? { |k| @options[k] })
+      raise Error, '--pgyer-* options require --pgyer'
+    end
+    @pgyer_config = validate_pgyer_options! if @options[:pgyer]
     run
   end
 
@@ -178,6 +191,9 @@ class FlutterIpaBuilder
     puts "Flutter: #{prefix.shelljoin}"
     puts "Xcode: #{@developer_dir}" if @developer_dir
     puts "Output: #{@output_dir}"
+    if @pgyer_config
+      puts "Pgyer: enabled (API key via #{@pgyer_config[:api_key_source]}, install type: #{@pgyer_config[:install_type]})"
+    end
     commands.each_with_index do |command, index|
       puts "Step #{index + 1}: #{command.shelljoin}"
     end
@@ -210,6 +226,45 @@ class FlutterIpaBuilder
     FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
     puts "IPA exported: #{destination}"
     run_ipa_inspect(destination) if @options[:inspect]
+    upload_to_pgyer!(destination) if @options[:pgyer]
+  end
+
+  def validate_pgyer_options!
+    if !@plist_path && @options[:export_method] == 'app-store'
+      raise Error, 'Cannot upload an app-store IPA to Pgyer. Use --export-method ad-hoc, enterprise, or development.'
+    end
+
+    uploader = load_pgyer_uploader!
+    uploader.validate_options!(
+      api_key: @options[:pgyer_api_key],
+      project_dir: @root,
+      install_type: @options[:pgyer_install_type],
+      password: @options[:pgyer_password]
+    )
+  rescue PgyerUploader::Error => e
+    raise Error, e.message
+  end
+
+  def load_pgyer_uploader!
+    uploader_path = File.join(__dir__, 'upload_pgyer.rb')
+    raise Error, 'Pgyer uploader script (upload_pgyer.rb) was not found beside build_flutter.rb.' unless File.file?(uploader_path)
+
+    require uploader_path
+    PgyerUploader
+  end
+
+  def upload_to_pgyer!(ipa_path)
+    uploader = load_pgyer_uploader!
+    args = [ipa_path, '--project-dir', @root]
+    args += ['--api-key', @options[:pgyer_api_key]] if @options[:pgyer_api_key]
+    args += ['--desc', @options[:pgyer_desc]] if @options[:pgyer_desc]
+    args += ['--install-type', @options[:pgyer_install_type]] if @options[:pgyer_install_type]
+    args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
+    args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
+    args << '--no-wait' unless @options[:pgyer_wait]
+    uploader.new(args)
+  rescue PgyerUploader::Error => e
+    raise Error, e.message
   end
 
   def run_ipa_inspect(ipa_path)

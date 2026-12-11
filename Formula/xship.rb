@@ -1,9 +1,9 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/install.sh"
-  version "2.2.1"
-  sha256 "21eaaf7d366ee966a476b09e86fa0bedb42f8ce21d214a0d31d3c64819bc4bce"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/install.sh"
+  version "2.3.0"
+  sha256 "98839e032a81f157e2bce853c8ce2b0be9bd0842ad636c665c9ec63caa87144a"
   license "MIT"
 
   depends_on "bash"
@@ -11,22 +11,27 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/build_local.rb"
-    sha256 "c84e45b20d9b76161e9fad2202661107e0415d99c370579a58bff11aa227e8ce"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/build_local.rb"
+    sha256 "105888355340bb3d8af769ddabfc21b08b95d3f3bea34d95f1bb5fce5d849ba4"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/build_flutter.rb"
-    sha256 "ea12166c431a73805a33505751ae84d127030000b69b203c7698cfca85ce27dd"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/build_flutter.rb"
+    sha256 "2a745c84c0a7c0c7b598ec6e57c25c286d72cc0607caeb8b5e2544cddcdb327b"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/inspect_ipa.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/inspect_ipa.rb"
     sha256 "b38164725958e7b53cc6823da22f61facc77938884356183bc78a7644d47c787"
   end
 
+  resource "pgyer-uploader" do
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/upload_pgyer.rb"
+    sha256 "6233eae8df60fc7cafd5d790431443e2fa7176ea611b950161ca85257ad10ad6"
+  end
+
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.2.1/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.3.0/scripts/release.rb"
     sha256 "3cc7fc32a81d1ea538c00b0b4dbdbf4ee72515515bae8d923a3c991842591057"
   end
 
@@ -44,6 +49,10 @@ class Xship < Formula
       libexec.install "inspect_ipa.rb"
     end
 
+    resource("pgyer-uploader").stage do
+      libexec.install "upload_pgyer.rb"
+    end
+
     resource("release-commands").stage do
       libexec.install "release.rb"
     end
@@ -53,7 +62,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.2.1"
+      export REPO_REF="v2.3.0"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"
@@ -68,6 +77,7 @@ class Xship < Formula
     assert_match "Usage: xship build", shell_output("#{bin}/xship build --help")
     assert_match "Usage: xship flutter", shell_output("#{bin}/xship flutter --help")
     assert_match "Usage: xship inspect", shell_output("#{bin}/xship inspect --help")
+    assert_match "Usage: xship pgyer", shell_output("#{bin}/xship pgyer --help")
     %w[testflight metadata submit].each do |command|
       assert_match "#{command} [PROJECT_DIRECTORY]", shell_output("#{bin}/xship #{command} --help")
     end
