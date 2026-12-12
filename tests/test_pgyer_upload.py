@@ -21,8 +21,12 @@ class PgyerUploadTests(unittest.TestCase):
         self.ipa = self.root / 'DemoApp.ipa'
         self.ipa.write_bytes(b'PK\x03\x04' + (b'A' * 4096))
 
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith('PGYER_')}
+        self.env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith(('PGYER_', 'XSHIP_NOTIFY', 'XSHIP_FEISHU', 'XSHIP_BARK'))
+        }
         self.env['SCRIPT_NAME_OVERRIDE'] = 'xship'
+        self.env['XSHIP_HISTORY_FILE'] = str(self.root / 'history.jsonl')
 
     def run_cli(self, *args, env=None, cwd=None):
         run_env = dict(self.env)

@@ -33,6 +33,11 @@ jobs:
           ruby -c scripts/upload_pgyer.rb
           ruby -c scripts/notify.rb
           ruby -c scripts/doctor.rb
+          ruby -c scripts/history.rb
+          ruby -c scripts/changelog.rb
+          ruby -c scripts/bump.rb
+          ruby -c scripts/ship.rb
+          ruby -c scripts/init_ci.rb
           ruby -c scripts/release.rb
           ruby -c ios-newapp-template/fastlane/Fastfile
           ruby -c ios-newapp-template/fastlane/Appfile

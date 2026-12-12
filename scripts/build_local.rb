@@ -42,7 +42,7 @@ class LocalIpaBuilder
       parser.on('--no-inspect', 'Skip automatic IPA version/domain check after export') { @options[:inspect] = false }
       parser.on('--pgyer', '--upload-pgyer', 'Upload the exported IPA to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
       parser.on('--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') { |value| @options[:pgyer_api_key] = value }
-      parser.on('--pgyer-desc TEXT', 'Pgyer build update description') { |value| @options[:pgyer_desc] = value }
+      parser.on('--pgyer-desc TEXT', 'Pgyer update description (or "auto" / "auto:5" / "auto:<tag>" from git log)') { |value| @options[:pgyer_desc] = value }
       parser.on('--pgyer-install-type TYPE', 'Pgyer install type: 1/public, 2/password, or 3/invite') { |value| @options[:pgyer_install_type] = value }
       parser.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |value| @options[:pgyer_password] = value }
       parser.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |value| @options[:pgyer_channel] = value }
@@ -388,8 +388,39 @@ class LocalIpaBuilder
     raise Error, "fastlane completed but did not produce #{ipa}" unless File.file?(ipa)
 
     puts "IPA generated: #{ipa}"
+    dsym = Dir.glob(File.join(output, '*.dSYM.zip')).max_by { |p| File.mtime(p) }
+    puts "dSYM archived: #{dsym}" if dsym
     run_ipa_inspect(ipa) if @options[:inspect]
-    upload_to_pgyer!(ipa) if @options[:pgyer]
+    if @options[:pgyer]
+      upload_to_pgyer!(ipa)
+    else
+      record_local_history(ipa, 'ios', symbols_path: dsym)
+    end
+  end
+
+  def record_local_history(pkg_path, platform, symbols_path: nil)
+    history_path = File.join(__dir__, 'history.rb')
+    return unless File.file?(history_path)
+
+    require history_path
+    git_ctx = nil
+    changelog_path = File.join(__dir__, 'changelog.rb')
+    if File.file?(changelog_path)
+      require changelog_path
+      git_ctx = XshipChangelog.git_context(@root)
+    end
+    XshipHistory.record(
+      project: @root,
+      platform: platform,
+      package_path: pkg_path,
+      symbols_path: symbols_path,
+      size_mb: (File.size(pkg_path).to_f / (1024 * 1024)).round(2),
+      app_name: @scheme || File.basename(pkg_path, File.extname(pkg_path)),
+      branch: git_ctx ? git_ctx[:branch] : nil,
+      commit: git_ctx ? git_ctx[:commit] : nil
+    )
+  rescue StandardError
+    nil
   end
 
   def validate_pgyer_options!
@@ -413,7 +444,13 @@ class LocalIpaBuilder
       project_dir: @root,
       interactive: @options[:interactive]
     )
-    config.merge(notify_targets: targets, feishu_secret: secret)
+    resolved_desc = uploader.resolve_description(
+      @options[:pgyer_desc],
+      project_dir: @root,
+      platform: 'ios',
+      interactive: @options[:interactive]
+    )
+    config.merge(notify_targets: targets, feishu_secret: secret, desc: resolved_desc)
   rescue PgyerUploader::Error => e
     raise Error, e.message
   end
@@ -431,7 +468,8 @@ class LocalIpaBuilder
     args = [ipa_path, '--project-dir', @root]
     resolved_key = @pgyer_config ? @pgyer_config[:api_key] : @options[:pgyer_api_key]
     args += ['--api-key', resolved_key] if resolved_key
-    args += ['--desc', @options[:pgyer_desc]] if @options[:pgyer_desc]
+    resolved_desc = @pgyer_config ? @pgyer_config[:desc] : @options[:pgyer_desc]
+    args += ['--desc', resolved_desc] if resolved_desc && !resolved_desc.to_s.empty?
     args += ['--install-type', @options[:pgyer_install_type]] if @options[:pgyer_install_type]
     args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]

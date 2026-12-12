@@ -90,11 +90,18 @@ API key lookup order: `--pgyer-api-key` > `PGYER_API_KEY` env var > project `fas
 xship inspect ./build/MyApp.ipa --forbid-host dev.example.com
 xship inspect ./build/app-release.apk
 
-# Compare package sizes and top growing files
+# Compare package sizes against an older build or automatically against the last build in history
 xship inspect --diff ./old.ipa ./new.ipa
+xship inspect --diff last ./build/MyApp.ipa
 
-# Check local Xcode, signing profiles expiration, Flutter/Android SDK, Pgyer & notify config
+# Check local environment & view local build/release history
 xship doctor
+xship history --limit 10
+
+# Preset-driven delivery (.xship.yml), version bumping, and CI/CD templates
+xship ship --init && xship ship uat --bump build
+xship bump patch --dry-run
+xship init-ci github --preset uat
 ```
 
 ### Quick Start
@@ -332,11 +339,18 @@ xship flutter /你的/Flutter项目目录 --platform all --export-method ad-hoc 
 xship inspect ./build/MyApp.ipa --forbid-host dev.example.com
 xship inspect ./build/app-release.apk
 
-# 双包体积对比（定位体积增长 Top 文件）
+# 双包体积对比（或 --diff last 自动对比本地台账中的上一次构建）
 xship inspect --diff ./old.ipa ./new.ipa
+xship inspect --diff last ./build/MyApp.ipa
 
-# 环境一键体检（Xcode / 签名证书 / Profile 过期预警 / Flutter / Android / 配置）
+# 环境一键体检 & 本地发布台账（支持 --pgyer-desc auto 只读提取 Git 增量更新说明）
 xship doctor
+xship history --limit 10
+
+# 项目预设一键交付（.xship.yml，含域名门禁与双端聚合通知）、跨端版本递增、CI 模板生成
+xship ship --init && xship ship uat --bump build
+xship bump patch --dry-run
+xship init-ci github --preset uat
 ```
 
 ### 快速开始

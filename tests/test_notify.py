@@ -149,6 +149,92 @@ class NotifyTests(unittest.TestCase):
         self.assertEqual(pick_none.returncode, 0, pick_none.stdout + pick_none.stderr)
         self.assertNotIn('Notify:', pick_none.stdout)
 
+    def test_combined_dual_platform_notification(self):
+        out_file = self.root / 'combined_sent.json'
+        harness = self.root / 'run_combined.rb'
+        harness.write_text(textwrap.dedent(f'''\
+            require 'json'
+            require 'net/http'
+            require {str(NOTIFIER)!r}
+
+            $sent = []
+            FakeResponse = Struct.new(:code, :body)
+
+            class Net::HTTP
+              def request(req, body = nil, &block)
+                $sent << {{ 'host' => @address, 'payload' => JSON.parse(req.body.to_s) }}
+                File.write({str(out_file)!r}, JSON.pretty_generate($sent))
+                FakeResponse.new('200', '{{"code":0,"msg":"ok"}}')
+              end
+            end
+
+            targets = XshipNotifier.resolve_targets(
+              cli_notify: ['https://open.feishu.cn/open-apis/bot/v2/hook/dualhook1234'],
+              cli_bark: ['dualBarkKey1234']
+            )
+            items = [
+              {{ app_name: 'DemoApp', platform: 'ios', version: '2.5.0', build_version: '10', desc: 'Dual release', download_url: 'https://www.pgyer.com/iosapp' }},
+              {{ app_name: 'DemoApp', platform: 'android', version: '2.5.0', build_version: '10', desc: 'Dual release', download_url: 'https://www.pgyer.com/andapp' }}
+            ]
+            XshipNotifier.send_combined(targets: targets, items: items)
+        '''), encoding='utf-8')
+
+        res = subprocess.run(['ruby', str(harness)], cwd=self.root, env=self.env, text=True, capture_output=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        sent = json.loads(out_file.read_text(encoding='utf-8'))
+        self.assertEqual(len(sent), 2)
+        # Single Feishu card with 2 action buttons (iOS + Android)
+        feishu_card = sent[0]['payload']['card']
+        self.assertIn('iOS + Android', feishu_card['header']['title']['content'])
+        self.assertEqual(len(feishu_card['elements'][1]['actions']), 2)
+        # Single Bark push pointing to iOS URL and listing both URLs in body
+        bark_payload = sent[1]['payload']
+        self.assertEqual(bark_payload['url'], 'https://www.pgyer.com/iosapp')
+        self.assertIn('https://www.pgyer.com/andapp', bark_payload['body'])
+
+    def test_wecom_and_dingtalk_with_signature(self):
+        out_file = self.root / 'wecom_dt_sent.json'
+        harness = self.root / 'run_wecom_dt.rb'
+        harness.write_text(textwrap.dedent(f'''\
+            require 'json'
+            require 'net/http'
+            require {str(NOTIFIER)!r}
+
+            $sent = []
+            FakeResponse = Struct.new(:code, :body)
+
+            class Net::HTTP
+              def request(req, body = nil, &block)
+                $sent << {{ 'host' => @address, 'path' => req.path, 'payload' => JSON.parse(req.body.to_s) }}
+                File.write({str(out_file)!r}, JSON.pretty_generate($sent))
+                FakeResponse.new('200', '{{"errcode":0}}')
+              end
+            end
+
+            ENV['XSHIP_DINGTALK_SECRET'] = 'SEC_dt_secret_123'
+            targets = XshipNotifier.resolve_targets(
+              cli_notify: [
+                'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=wecom-key-1234',
+                'https://oapi.dingtalk.com/robot/send?access_token=dt-token-5678'
+              ]
+            )
+            XshipNotifier.send_all(
+              targets: targets,
+              info: {{ app_name: 'DemoApp', platform: 'android', version: '2.5.0', download_url: 'https://www.pgyer.com/demo' }}
+            )
+        '''), encoding='utf-8')
+
+        res = subprocess.run(['ruby', str(harness)], cwd=self.root, env=self.env, text=True, capture_output=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        sent = json.loads(out_file.read_text(encoding='utf-8'))
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0]['host'], 'qyapi.weixin.qq.com')
+        self.assertEqual(sent[0]['payload']['msgtype'], 'markdown')
+        self.assertEqual(sent[1]['host'], 'oapi.dingtalk.com')
+        self.assertIn('timestamp=', sent[1]['path'])
+        self.assertIn('sign=', sent[1]['path'])
+        self.assertEqual(sent[1]['payload']['msgtype'], 'markdown')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -46,7 +46,7 @@ class AndroidGradleBuilder
       options.on('--no-inspect', 'Skip automatic APK inspection after export') { @options[:inspect] = false }
       options.on('--pgyer', '--upload-pgyer', 'Upload exported APK to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
       options.on('--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') { |v| @options[:pgyer_api_key] = v }
-      options.on('--pgyer-desc TEXT', 'Pgyer build update description') { |v| @options[:pgyer_desc] = v }
+      options.on('--pgyer-desc TEXT', 'Pgyer update description (or "auto" / "auto:5" / "auto:<tag>" from git log)') { |v| @options[:pgyer_desc] = v }
       options.on('--pgyer-install-type TYPE', 'Pgyer install type: 1/public, 2/password, or 3/invite') { |v| @options[:pgyer_install_type] = v }
       options.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |v| @options[:pgyer_password] = v }
       options.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |v| @options[:pgyer_channel] = v }
@@ -186,8 +186,53 @@ class AndroidGradleBuilder
     destination = File.join(@output_dir, File.basename(source))
     FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
     puts "APK exported: #{destination}"
+    mapping_path = archive_android_mapping(mod_dir)
+    puts "Mapping archived: #{mapping_path}" if mapping_path
     run_apk_inspect(destination) if @options[:inspect]
-    upload_to_pgyer!(destination) if @options[:pgyer]
+    if @options[:pgyer]
+      upload_to_pgyer!(destination)
+    else
+      record_local_history(destination, 'android', symbols_path: mapping_path)
+    end
+  end
+
+  def archive_android_mapping(mod_dir)
+    mapping_dir = File.join(mod_dir, 'build', 'outputs', 'mapping')
+    source = Dir.glob(File.join(mapping_dir, '**', 'mapping.txt')).select { |p| File.file?(p) }.max_by { |p| File.mtime(p) }
+    return nil unless source
+
+    symbols_dir = File.join(@output_dir, 'symbols')
+    FileUtils.mkdir_p(symbols_dir)
+    target = File.join(symbols_dir, 'mapping.txt')
+    FileUtils.cp(source, target)
+    target
+  rescue StandardError
+    nil
+  end
+
+  def record_local_history(pkg_path, platform, symbols_path: nil)
+    history_path = File.join(__dir__, 'history.rb')
+    return unless File.file?(history_path)
+
+    require history_path
+    git_ctx = nil
+    changelog_path = File.join(__dir__, 'changelog.rb')
+    if File.file?(changelog_path)
+      require changelog_path
+      git_ctx = XshipChangelog.git_context(@root)
+    end
+    XshipHistory.record(
+      project: @root,
+      platform: platform,
+      package_path: pkg_path,
+      symbols_path: symbols_path,
+      size_mb: (File.size(pkg_path).to_f / (1024 * 1024)).round(2),
+      app_name: File.basename(pkg_path, File.extname(pkg_path)),
+      branch: git_ctx ? git_ctx[:branch] : nil,
+      commit: git_ctx ? git_ctx[:commit] : nil
+    )
+  rescue StandardError
+    nil
   end
 
   def run_apk_inspect(apk_path)
@@ -221,7 +266,13 @@ class AndroidGradleBuilder
       project_dir: @root,
       interactive: @options[:interactive]
     )
-    config.merge(notify_targets: targets, feishu_secret: secret)
+    resolved_desc = uploader.resolve_description(
+      @options[:pgyer_desc],
+      project_dir: @root,
+      platform: 'android',
+      interactive: @options[:interactive]
+    )
+    config.merge(notify_targets: targets, feishu_secret: secret, desc: resolved_desc)
   rescue PgyerUploader::Error => e
     raise Error, e.message
   end
@@ -239,7 +290,8 @@ class AndroidGradleBuilder
     args = [apk_path, '--project-dir', @root]
     resolved_key = @pgyer_config ? @pgyer_config[:api_key] : @options[:pgyer_api_key]
     args += ['--api-key', resolved_key] if resolved_key
-    args += ['--desc', @options[:pgyer_desc]] if @options[:pgyer_desc]
+    resolved_desc = @pgyer_config ? @pgyer_config[:desc] : @options[:pgyer_desc]
+    args += ['--desc', resolved_desc] if resolved_desc && !resolved_desc.to_s.empty?
     args += ['--install-type', @options[:pgyer_install_type]] if @options[:pgyer_install_type]
     args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]

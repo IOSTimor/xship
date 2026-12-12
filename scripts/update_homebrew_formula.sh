@@ -11,6 +11,11 @@ INSPECTOR_SCRIPT_PATH=${INSPECTOR_SCRIPT_PATH:-scripts/inspect_ipa.rb}
 PGYER_SCRIPT_PATH=${PGYER_SCRIPT_PATH:-scripts/upload_pgyer.rb}
 NOTIFIER_SCRIPT_PATH=${NOTIFIER_SCRIPT_PATH:-scripts/notify.rb}
 DOCTOR_SCRIPT_PATH=${DOCTOR_SCRIPT_PATH:-scripts/doctor.rb}
+HISTORY_SCRIPT_PATH=${HISTORY_SCRIPT_PATH:-scripts/history.rb}
+CHANGELOG_SCRIPT_PATH=${CHANGELOG_SCRIPT_PATH:-scripts/changelog.rb}
+BUMP_SCRIPT_PATH=${BUMP_SCRIPT_PATH:-scripts/bump.rb}
+SHIP_SCRIPT_PATH=${SHIP_SCRIPT_PATH:-scripts/ship.rb}
+INIT_CI_SCRIPT_PATH=${INIT_CI_SCRIPT_PATH:-scripts/init_ci.rb}
 RELEASE_SCRIPT_PATH=${RELEASE_SCRIPT_PATH:-scripts/release.rb}
 REPO_OWNER=${REPO_OWNER:-IOSTimor}
 REPO_NAME=${REPO_NAME:-xship}
@@ -32,7 +37,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$ANDROID_BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$NOTIFIER_SCRIPT_PATH" "$DOCTOR_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
+for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$ANDROID_BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$NOTIFIER_SCRIPT_PATH" "$DOCTOR_SCRIPT_PATH" "$HISTORY_SCRIPT_PATH" "$CHANGELOG_SCRIPT_PATH" "$BUMP_SCRIPT_PATH" "$SHIP_SCRIPT_PATH" "$INIT_CI_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
   if [[ ! -f "$required_file" ]]; then
     echo "Required file not found: $required_file"
     exit 1
@@ -66,6 +71,26 @@ portable_sed_in_place "/^  resource .*xship-notifier/,/^  end$/s|^    sha256.*| 
 DOCTOR_SHA=$(shasum -a 256 "$DOCTOR_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*doctor.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/doctor.rb\"|" "$FORMULA_PATH"
 portable_sed_in_place "/^  resource .*xship-doctor/,/^  end$/s|^    sha256.*|    sha256 \"${DOCTOR_SHA}\"|" "$FORMULA_PATH"
+
+HISTORY_SHA=$(shasum -a 256 "$HISTORY_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*history.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/history.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-history/,/^  end$/s|^    sha256.*|    sha256 \"${HISTORY_SHA}\"|" "$FORMULA_PATH"
+
+CHANGELOG_SHA=$(shasum -a 256 "$CHANGELOG_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*changelog.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/changelog.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-changelog/,/^  end$/s|^    sha256.*|    sha256 \"${CHANGELOG_SHA}\"|" "$FORMULA_PATH"
+
+BUMP_SHA=$(shasum -a 256 "$BUMP_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*bump.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/bump.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-bump/,/^  end$/s|^    sha256.*|    sha256 \"${BUMP_SHA}\"|" "$FORMULA_PATH"
+
+SHIP_SHA=$(shasum -a 256 "$SHIP_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*ship.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/ship.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-ship/,/^  end$/s|^    sha256.*|    sha256 \"${SHIP_SHA}\"|" "$FORMULA_PATH"
+
+INIT_CI_SHA=$(shasum -a 256 "$INIT_CI_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*init_ci.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/init_ci.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-init-ci/,/^  end$/s|^    sha256.*|    sha256 \"${INIT_CI_SHA}\"|" "$FORMULA_PATH"
 
 RELEASE_SHA=$(shasum -a 256 "$RELEASE_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*release.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/release.rb\"|" "$FORMULA_PATH"

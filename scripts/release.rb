@@ -59,6 +59,25 @@ class IosipaRelease
       raise Error, '--external cannot be used with --no-wait' if @parameters[:skip_waiting_for_build_processing]
       @parameters[:skip_waiting_for_build_processing] = false
     end
+    if @parameters[:beta_description]
+      changelog_path = File.join(__dir__, 'changelog.rb')
+      if File.file?(changelog_path)
+        require changelog_path
+        if XshipChangelog.auto_spec?(@parameters[:beta_description])
+          resolved = XshipChangelog.resolve(
+            spec: @parameters[:beta_description],
+            project_dir: @root,
+            platform: 'ios',
+            interactive: !@non_interactive
+          )
+          if resolved && !resolved.strip.empty?
+            @parameters[:beta_description] = resolved
+          else
+            @parameters.delete(:beta_description)
+          end
+        end
+      end
+    end
     run
   end
 

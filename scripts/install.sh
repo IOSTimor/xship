@@ -164,6 +164,10 @@ case "${1:-}" in
   inspect) MODE=inspect; shift ;;
   pgyer) MODE=pgyer; shift ;;
   doctor) MODE=doctor; shift ;;
+  history) MODE=history; shift ;;
+  ship) MODE=ship; shift ;;
+  bump) MODE=bump; shift ;;
+  init-ci) MODE=init-ci; shift ;;
   testflight|metadata|submit) MODE=release; RELEASE_COMMAND=$1; shift ;;
 esac
 
@@ -183,6 +187,14 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
     exec ruby "$SOURCE_DIR/upload_pgyer.rb" "$@"
   elif [[ "$MODE" == "doctor" && -f "$SOURCE_DIR/doctor.rb" ]]; then
     exec ruby "$SOURCE_DIR/doctor.rb" "$@"
+  elif [[ "$MODE" == "history" && -f "$SOURCE_DIR/history.rb" ]]; then
+    exec ruby "$SOURCE_DIR/history.rb" "$@"
+  elif [[ "$MODE" == "ship" && -f "$SOURCE_DIR/ship.rb" ]]; then
+    exec ruby "$SOURCE_DIR/ship.rb" "$@"
+  elif [[ "$MODE" == "bump" && -f "$SOURCE_DIR/bump.rb" ]]; then
+    exec ruby "$SOURCE_DIR/bump.rb" "$@"
+  elif [[ "$MODE" == "init-ci" && -f "$SOURCE_DIR/init_ci.rb" ]]; then
+    exec ruby "$SOURCE_DIR/init_ci.rb" "$@"
   elif [[ "$MODE" == "release" && -f "$SOURCE_DIR/release.rb" ]]; then
     exec ruby "$SOURCE_DIR/release.rb" "$RELEASE_COMMAND" "$@"
   fi
@@ -203,6 +215,10 @@ Commands:
   ${SCRIPT_NAME} inspect <IPA_OR_APK> [options]       验包：版本/签名/域名/上架雷区，或 --diff 对比双包体积
   ${SCRIPT_NAME} pgyer <IPA_OR_APK_PATH> [options]    上传已有 IPA/APK 到蒲公英（API v2，支持进度条与推送通知）
   ${SCRIPT_NAME} doctor [PROJECT_DIR] [options]       环境一键体检（Xcode/证书/Profile过期预警/Flutter/Android/配置）
+  ${SCRIPT_NAME} history [PROJECT_DIR] [options]      查看本地构建与蒲公英发布台账（~/.cache/xship/history.jsonl）
+  ${SCRIPT_NAME} ship <PRESET> [PROJECT_DIR]          按 .xship.yml 预设一键交付（支持 --init / --list / 域名门禁）
+  ${SCRIPT_NAME} bump [build|patch|minor|major]       跨端版本号递增（Flutter / Android / iOS，支持 --dry-run）
+  ${SCRIPT_NAME} init-ci <github|gitlab|azure>        一键生成标准 CI/CD 流水线 YAML 模板
   ${SCRIPT_NAME} init <PROJECT_DIR> [options]         初始化 Fastlane 发布配置模板
   ${SCRIPT_NAME} testflight [PROJECT_DIR] [options]   打包并上传到 TestFlight
   ${SCRIPT_NAME} metadata [PROJECT_DIR] [options]     上传 App Store 应用描述与截图素材
@@ -215,21 +231,25 @@ Common Examples:
   ${SCRIPT_NAME} build /path/to/ios-app --export-method ad-hoc --output-dir ./build
   ${SCRIPT_NAME} android /path/to/android-app --variant Release --pgyer --pgyer-desc "Android 测试包"
 
-  # 2. 原生 iOS / Flutter 单端或双端打包并上传蒲公英 + 推送通知（飞书 / Bark）
-  ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc "更新说明"
-  ${SCRIPT_NAME} flutter /path/to/app --platform all --export-method ad-hoc --pgyer --pgyer-desc "双端测试包"
+  # 2. 原生 iOS / Flutter 单端或双端打包并上传蒲公英（--pgyer-desc auto 自动从只读 git log 生成）
+  ${SCRIPT_NAME} build /path/to/app --export-method ad-hoc --pgyer --pgyer-desc auto
+  ${SCRIPT_NAME} flutter /path/to/app --platform all --export-method ad-hoc --pgyer --pgyer-desc auto
 
-  # 3. 单独上传已有 IPA / APK 到蒲公英（支持密码安装 / 渠道 / 飞书或 Bark 通知）
-  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc "更新说明" --bark "https://api.day.app/你的Key"
+  # 3. 单独上传已有 IPA / APK 到蒲公英（支持 --desc auto / 密码安装 / 飞书或 Bark 通知）
+  ${SCRIPT_NAME} pgyer ./build/MyApp.ipa --desc auto --bark "https://api.day.app/你的Key"
   ${SCRIPT_NAME} pgyer ./build/app-release.apk --desc "Android 更新说明" --notify "https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
 
-  # 4. 验包与体积对比（支持 .ipa / .apk、上架雷区检测、CI 域名护栏）
+  # 4. 验包与体积对比（支持 .ipa / .apk、上架雷区检测、--diff last 自动对比上次构建）
   ${SCRIPT_NAME} inspect ./build/MyApp.ipa --forbid-host dev.example.com
   ${SCRIPT_NAME} inspect ./build/app-release.apk
-  ${SCRIPT_NAME} inspect --diff ./old.ipa ./new.ipa
+  ${SCRIPT_NAME} inspect --diff last ./build/MyApp.ipa
 
-  # 5. 环境一键体检
+  # 5. 环境一键体检 & 本地发布台账 & 预设一键交付
   ${SCRIPT_NAME} doctor
+  ${SCRIPT_NAME} history --limit 10
+  ${SCRIPT_NAME} ship --init && ${SCRIPT_NAME} ship uat --bump build
+  ${SCRIPT_NAME} bump patch --dry-run
+  ${SCRIPT_NAME} init-ci github --preset uat
 
   # 6. App Store 发布流程（需先 init 并配置 fastlane/.env）
   ${SCRIPT_NAME} init /path/to/app
@@ -243,8 +263,10 @@ Environment Variables:
   PGYER_INSTALL_TYPE      默认安装方式：1/public（公开）、2/password（密码）、3/invite（邀请）
   PGYER_PASSWORD          默认安装密码（install-type 为 2/password 时使用）
   PGYER_CHANNEL           默认蒲公英渠道短链
-  XSHIP_NOTIFY_URL        上传后自动通知地址（飞书/Bark，多个逗号分隔，支持 "别名:URL"，多目标自动交互选择）
+  XSHIP_NOTIFY_URL        上传后自动通知地址（飞书/企微/钉钉/Bark，多个逗号分隔，支持 "别名:URL"，多目标自动选择）
   XSHIP_FEISHU_WEBHOOK    飞书群自定义机器人 Webhook（支持 "测试群:URL"，可选配合 XSHIP_FEISHU_SECRET 签名）
+  XSHIP_WECOM_WEBHOOK     企业微信群机器人 Webhook（支持逗号分隔与 "别名:URL"）
+  XSHIP_DINGTALK_WEBHOOK  钉钉群机器人 Webhook（可选配合 XSHIP_DINGTALK_SECRET 加签校验）
   XSHIP_BARK_URL          Bark iOS 锁屏推送地址或 DeviceKey（支持 "我的手机:URL"，逗号分隔多台设备）
   XSHIP_NO_UPDATE_CHECK   设为 1 可关闭自动检查新版本提示
 
@@ -350,6 +372,30 @@ elif [[ "$MODE" == "doctor" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/doctor.rb" "$@"
+elif [[ "$MODE" == "history" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/history.rb" ]]; then
+    echo "This version does not include xship history" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/history.rb" "$@"
+elif [[ "$MODE" == "ship" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/ship.rb" ]]; then
+    echo "This version does not include xship ship" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/ship.rb" "$@"
+elif [[ "$MODE" == "bump" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/bump.rb" ]]; then
+    echo "This version does not include xship bump" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/bump.rb" "$@"
+elif [[ "$MODE" == "init-ci" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/init_ci.rb" ]]; then
+    echo "This version does not include xship init-ci" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/init_ci.rb" "$@"
 elif [[ "$MODE" == "release" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/release.rb" ]]; then
     echo "This template version does not include release subcommands" >&2

@@ -74,7 +74,7 @@ class FlutterIpaBuilder
       options.on('--no-inspect', 'Skip automatic IPA version/domain check after iOS export') { @options[:inspect] = false }
       options.on('--pgyer', '--upload-pgyer', 'Upload exported IPA/APK package(s) to Pgyer (蒲公英) after build') { @options[:pgyer] = true }
       options.on('--pgyer-api-key KEY', 'Pgyer API key (overrides PGYER_API_KEY and fastlane/.env)') { |value| @options[:pgyer_api_key] = value }
-      options.on('--pgyer-desc TEXT', 'Pgyer build update description') { |value| @options[:pgyer_desc] = value }
+      options.on('--pgyer-desc TEXT', 'Pgyer update description (or "auto" / "auto:5" / "auto:<tag>" from git log)') { |value| @options[:pgyer_desc] = value }
       options.on('--pgyer-install-type TYPE', 'Pgyer install type: 1/public, 2/password, or 3/invite') { |value| @options[:pgyer_install_type] = value }
       options.on('--pgyer-password PASSWORD', 'Pgyer install password (when install-type is 2/password)') { |value| @options[:pgyer_password] = value }
       options.on('--pgyer-channel SHORTCUT', 'Pgyer channel shortcut') { |value| @options[:pgyer_channel] = value }
@@ -353,8 +353,31 @@ class FlutterIpaBuilder
       raise Error, "Command failed (exit #{code}): #{command.shelljoin}"
     end
 
+    @uploaded_results = []
     export_ipa! if build_ios?
     export_android! if build_android?
+    send_combined_notifications_if_needed!
+  end
+
+  def dual_pgyer_upload?
+    @options[:pgyer] && build_ios? && build_android? && @options[:android_format] == 'apk'
+  end
+
+  def send_combined_notifications_if_needed!
+    return unless dual_pgyer_upload? && @uploaded_results.any?
+
+    targets = @pgyer_config ? @pgyer_config[:notify_targets] : nil
+    return if targets.nil? || targets.empty?
+
+    notifier_path = File.join(__dir__, 'notify.rb')
+    return unless File.file?(notifier_path)
+
+    require notifier_path
+    XshipNotifier.send_combined(
+      targets: targets,
+      items: @uploaded_results,
+      feishu_secret: @pgyer_config[:feishu_secret]
+    )
   end
 
   def export_ipa!
@@ -367,8 +390,41 @@ class FlutterIpaBuilder
     destination = File.join(@output_dir, File.basename(source))
     FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
     puts "IPA exported: #{destination}"
+    dsym_path = archive_ios_dsyms(File.basename(destination, '.ipa'))
+    puts "dSYM archived: #{dsym_path}" if dsym_path
     run_ipa_inspect(destination) if @options[:inspect]
-    upload_to_pgyer!(destination) if @options[:pgyer]
+    if @options[:pgyer]
+      upload_to_pgyer!(destination)
+    else
+      record_local_history(destination, 'ios', symbols_path: dsym_path)
+    end
+  end
+
+  def archive_ios_dsyms(base_name)
+    dsyms_dir = File.join(@root, 'build', 'ios', 'archive', 'Runner.xcarchive', 'dSYMs')
+    return nil unless File.directory?(dsyms_dir) && !Dir.glob(File.join(dsyms_dir, '*.dSYM')).empty?
+
+    symbols_dir = File.join(@output_dir, 'symbols')
+    FileUtils.mkdir_p(symbols_dir)
+    zip_target = File.join(symbols_dir, "#{base_name}.dSYMs.zip")
+    ok = system('zip', '-qr', zip_target, '.', chdir: dsyms_dir, out: File::NULL, err: File::NULL)
+    ok && File.file?(zip_target) ? zip_target : nil
+  rescue StandardError
+    nil
+  end
+
+  def archive_android_mapping
+    mapping_dir = File.join(@root, 'build', 'app', 'outputs', 'mapping')
+    source = Dir.glob(File.join(mapping_dir, '**', 'mapping.txt')).select { |p| File.file?(p) }.max_by { |p| File.mtime(p) }
+    return nil unless source
+
+    symbols_dir = File.join(@output_dir, 'symbols')
+    FileUtils.mkdir_p(symbols_dir)
+    target = File.join(symbols_dir, 'mapping.txt')
+    FileUtils.cp(source, target)
+    target
+  rescue StandardError
+    nil
   end
 
   def export_android!
@@ -400,12 +456,46 @@ class FlutterIpaBuilder
 
     raise Error, "Flutter build completed, but no .apk file was found in #{apk_dir}" if selected.empty?
 
+    mapping_path = archive_android_mapping
+    puts "Mapping archived: #{mapping_path}" if mapping_path
+
     selected.each do |source|
       destination = File.join(@output_dir, File.basename(source))
       FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
       puts "APK exported: #{destination}"
-      upload_to_pgyer!(destination) if @options[:pgyer]
+      if @options[:pgyer]
+        upload_to_pgyer!(destination)
+      else
+        record_local_history(destination, 'android', symbols_path: mapping_path)
+      end
     end
+  end
+
+  def record_local_history(pkg_path, platform, symbols_path: nil)
+    history_path = File.join(__dir__, 'history.rb')
+    return unless File.file?(history_path)
+
+    require history_path
+    git_ctx = nil
+    changelog_path = File.join(__dir__, 'changelog.rb')
+    if File.file?(changelog_path)
+      require changelog_path
+      git_ctx = XshipChangelog.git_context(@root)
+    end
+    XshipHistory.record(
+      project: @root,
+      platform: platform,
+      package_path: pkg_path,
+      symbols_path: symbols_path,
+      size_mb: (File.size(pkg_path).to_f / (1024 * 1024)).round(2),
+      app_name: File.basename(pkg_path, File.extname(pkg_path)),
+      version: @options[:build_name],
+      build_version: @options[:build_number],
+      branch: git_ctx ? git_ctx[:branch] : nil,
+      commit: git_ctx ? git_ctx[:commit] : nil
+    )
+  rescue StandardError
+    nil
   end
 
   def validate_pgyer_options!
@@ -432,7 +522,13 @@ class FlutterIpaBuilder
       project_dir: @root,
       interactive: @options[:interactive]
     )
-    config.merge(notify_targets: targets, feishu_secret: secret)
+    resolved_desc = uploader.resolve_description(
+      @options[:pgyer_desc],
+      project_dir: @root,
+      platform: @options[:platform] == 'all' ? nil : @options[:platform],
+      interactive: @options[:interactive]
+    )
+    config.merge(notify_targets: targets, feishu_secret: secret, desc: resolved_desc)
   rescue PgyerUploader::Error => e
     raise Error, e.message
   end
@@ -450,14 +546,15 @@ class FlutterIpaBuilder
     args = [ipa_path, '--project-dir', @root]
     resolved_key = @pgyer_config ? @pgyer_config[:api_key] : @options[:pgyer_api_key]
     args += ['--api-key', resolved_key] if resolved_key
-    args += ['--desc', @options[:pgyer_desc]] if @options[:pgyer_desc]
+    resolved_desc = @pgyer_config ? @pgyer_config[:desc] : @options[:pgyer_desc]
+    args += ['--desc', resolved_desc] if resolved_desc && !resolved_desc.to_s.empty?
     args += ['--install-type', @options[:pgyer_install_type]] if @options[:pgyer_install_type]
     args += ['--password', @options[:pgyer_password]] if @options[:pgyer_password]
     args += ['--channel', @options[:pgyer_channel]] if @options[:pgyer_channel]
     args << '--no-wait' unless @options[:pgyer_wait]
     args << '--non-interactive'
     selected_targets = @pgyer_config ? @pgyer_config[:notify_targets] : nil
-    if selected_targets && !selected_targets.empty?
+    if !dual_pgyer_upload? && selected_targets && !selected_targets.empty?
       selected_targets.each do |t|
         flag = t[:channel] == :bark ? '--bark' : '--notify'
         value = t[:label] ? "#{t[:label]}:#{t[:url]}" : t[:url]
@@ -468,7 +565,8 @@ class FlutterIpaBuilder
     else
       args << '--no-notify'
     end
-    uploader.new(args)
+    instance = uploader.new(args)
+    @uploaded_results << instance.last_result if instance.last_result
   rescue PgyerUploader::Error => e
     raise Error, e.message
   end

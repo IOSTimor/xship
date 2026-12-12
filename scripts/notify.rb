@@ -11,7 +11,7 @@ require 'uri'
 class XshipNotifier
   class Error < StandardError; end
 
-  ENV_TARGET_KEYS = %w[XSHIP_NOTIFY_URL XSHIP_FEISHU_WEBHOOK XSHIP_BARK_URL].freeze
+  ENV_TARGET_KEYS = %w[XSHIP_NOTIFY_URL XSHIP_FEISHU_WEBHOOK XSHIP_WECOM_WEBHOOK XSHIP_DINGTALK_WEBHOOK XSHIP_BARK_URL].freeze
 
   def self.present?(value)
     !value.nil? && !value.to_s.strip.empty?
@@ -35,6 +35,8 @@ class XshipNotifier
   def self.detect_channel(url)
     text = url.to_s.downcase
     return :feishu if text.include?('open.feishu.cn/open-apis/bot/') || text.include?('open.larksuite.com/open-apis/bot/')
+    return :wecom if text.include?('qyapi.weixin.qq.com/cgi-bin/webhook/')
+    return :dingtalk if text.include?('oapi.dingtalk.com/robot/send')
     return :bark if text.include?('api.day.app/') || text.start_with?('bark://')
 
     :bark
@@ -193,6 +195,18 @@ class XshipNotifier
         targets << t if t
       end
 
+      wecom_val = lookup_env_or_dotenv('XSHIP_WECOM_WEBHOOK', project_dir: project_dir, package_path: package_path)
+      wecom_val.to_s.split(',').each do |part|
+        t = normalize_target(part, forced_channel: :wecom)
+        targets << t if t
+      end
+
+      dingtalk_val = lookup_env_or_dotenv('XSHIP_DINGTALK_WEBHOOK', project_dir: project_dir, package_path: package_path)
+      dingtalk_val.to_s.split(',').each do |part|
+        t = normalize_target(part, forced_channel: :dingtalk)
+        targets << t if t
+      end
+
       bark_val = lookup_env_or_dotenv('XSHIP_BARK_URL', project_dir: project_dir, package_path: package_path)
       bark_val.to_s.split(',').each do |part|
         t = normalize_target(part, forced_channel: :bark)
@@ -207,6 +221,62 @@ class XshipNotifier
     return cli_secret.strip if present?(cli_secret)
 
     lookup_env_or_dotenv('XSHIP_FEISHU_SECRET', project_dir: project_dir, package_path: package_path)
+  end
+
+  def self.resolve_dingtalk_secret(project_dir: nil, package_path: nil)
+    lookup_env_or_dotenv('XSHIP_DINGTALK_SECRET', project_dir: project_dir, package_path: package_path)
+  end
+
+  # DingTalk robot signature: HMAC-SHA256(key: secret, data: "#{timestamp_ms}\n#{secret}")
+  def self.dingtalk_signed_url(raw_url, secret, timestamp_ms: nil)
+    return raw_url unless present?(secret)
+
+    ts = (timestamp_ms || (Time.now.to_f * 1000).to_i).to_s
+    digest = OpenSSL::HMAC.digest('SHA256', secret, "#{ts}\n#{secret}")
+    sign = URI.encode_www_form_component(Base64.strict_encode64(digest))
+    sep = raw_url.include?('?') ? '&' : '?'
+    "#{raw_url}#{sep}timestamp=#{ts}&sign=#{sign}"
+  end
+
+  def self.build_wecom_payload(items)
+    list = items.is_a?(Array) ? items : [items]
+    title = list.length > 1 ? build_combined_title(list) : build_title(list.first)
+    lines = ["### #{title}"]
+    lines.concat(build_markdown_body_lines(list))
+    { 'msgtype' => 'markdown', 'markdown' => { 'content' => lines.join("\n") } }
+  end
+
+  def self.build_dingtalk_payload(items)
+    list = items.is_a?(Array) ? items : [items]
+    title = list.length > 1 ? build_combined_title(list) : build_title(list.first)
+    lines = ["### #{title}"]
+    lines.concat(build_markdown_body_lines(list))
+    { 'msgtype' => 'markdown', 'markdown' => { 'title' => title, 'text' => lines.join("\n\n") } }
+  end
+
+  def self.build_combined_title(items)
+    app = items.map { |i| i[:app_name] }.find { |n| present?(n) } || 'App'
+    platforms = items.map { |i| i[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS' }.uniq.join(' + ')
+    "#{app} (#{platforms}) 上传成功"
+  end
+
+  def self.build_markdown_body_lines(items)
+    first = items.first
+    lines = []
+    if present?(first[:version])
+      ver = present?(first[:build_version]) ? "#{first[:version]} (#{first[:build_version]})" : first[:version]
+      lines << "- **版本**：#{ver}"
+    end
+    lines << "- **更新说明**：#{first[:desc]}" if present?(first[:desc])
+    lines << "- **安装密码**：#{first[:password]}" if present?(first[:password])
+    items.each do |item|
+      next unless present?(item[:download_url])
+
+      plat = item[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS'
+      label = items.length > 1 ? "#{plat} 下载" : '下载链接'
+      lines << "- **#{label}**：[点击打开安装页](#{item[:download_url]})"
+    end
+    lines
   end
 
   # Feishu custom bot v2 signature: HMAC-SHA256(key: "#{timestamp}\n#{secret}", data: "")
@@ -307,14 +377,120 @@ class XshipNotifier
     end
   end
 
+  def self.send_combined(targets:, items:, feishu_secret: nil)
+    return if targets.nil? || targets.empty? || items.nil? || items.empty?
+    return send_all(targets: targets, info: items.first, feishu_secret: feishu_secret) if items.length == 1
+
+    targets.each do |target|
+      payload =
+        case target[:channel]
+        when :feishu then build_combined_feishu_payload(items, secret: feishu_secret)
+        when :wecom then build_wecom_payload(items)
+        when :dingtalk then build_dingtalk_payload(items)
+        else build_combined_bark_payload(items)
+        end
+      post_payload(target: target, payload: payload)
+    end
+  end
+
+  def self.build_combined_feishu_payload(items, secret: nil, timestamp: nil)
+    app = items.map { |i| i[:app_name] }.find { |n| present?(n) } || 'App'
+    platforms = items.map { |i| i[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS' }.uniq.join(' + ')
+    title = "#{app} (#{platforms}) 上传成功"
+
+    lines = []
+    first = items.first
+    if present?(first[:version])
+      ver = present?(first[:build_version]) ? "#{first[:version]} (#{first[:build_version]})" : first[:version]
+      lines << "**版本**：#{ver}"
+    end
+    lines << "**更新说明**：#{first[:desc]}" if present?(first[:desc])
+    lines << "**安装密码**：#{first[:password]}" if present?(first[:password])
+
+    actions = []
+    items.each do |item|
+      plat = item[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS'
+      lines << "**#{plat} 下载**：#{item[:download_url]}" if present?(item[:download_url])
+      next unless present?(item[:download_url])
+
+      actions << {
+        'tag' => 'button',
+        'text' => { 'tag' => 'plain_text', 'content' => "打开 #{plat} 安装页" },
+        'type' => plat == 'iOS' ? 'primary' : 'default',
+        'url' => item[:download_url]
+      }
+    end
+
+    elements = [{ 'tag' => 'markdown', 'content' => lines.join("\n") }]
+    elements << { 'tag' => 'action', 'actions' => actions } unless actions.empty?
+
+    payload = {
+      'msg_type' => 'interactive',
+      'card' => {
+        'header' => {
+          'title' => { 'tag' => 'plain_text', 'content' => title },
+          'template' => 'green'
+        },
+        'elements' => elements
+      }
+    }
+
+    if present?(secret)
+      ts = (timestamp || Time.now.to_i).to_s
+      payload['timestamp'] = ts
+      payload['sign'] = feishu_sign(ts, secret)
+    end
+    payload
+  end
+
+  def self.build_combined_bark_payload(items)
+    app = items.map { |i| i[:app_name] }.find { |n| present?(n) } || 'App'
+    platforms = items.map { |i| i[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS' }.uniq.join(' + ')
+    first = items.first
+
+    lines = []
+    if present?(first[:version])
+      ver = present?(first[:build_version]) ? "#{first[:version]} (#{first[:build_version]})" : first[:version]
+      lines << "版本: #{ver}"
+    end
+    lines << "说明: #{first[:desc]}" if present?(first[:desc])
+    lines << "安装密码: #{first[:password]}" if present?(first[:password])
+    items.each do |item|
+      plat = item[:platform].to_s.downcase == 'android' ? 'Android' : 'iOS'
+      lines << "#{plat}: #{item[:download_url]}" if present?(item[:download_url])
+    end
+
+    ios_item = items.find { |i| i[:platform].to_s.downcase == 'ios' && present?(i[:download_url]) }
+    primary_url = (ios_item || items.find { |i| present?(i[:download_url]) })&.dig(:download_url)
+
+    payload = {
+      'title' => "#{app} (#{platforms}) 上传成功",
+      'body' => lines.join("\n"),
+      'group' => 'xship'
+    }
+    payload['url'] = primary_url if present?(primary_url)
+    payload['copy'] = first[:password] if present?(first[:password])
+    payload
+  end
+
   def self.send_one(target:, info:, feishu_secret: nil)
-    uri = URI.parse(target[:url])
     payload =
-      if target[:channel] == :feishu
-        build_feishu_payload(info, secret: feishu_secret)
-      else
-        build_bark_payload(info)
+      case target[:channel]
+      when :feishu then build_feishu_payload(info, secret: feishu_secret)
+      when :wecom then build_wecom_payload([info])
+      when :dingtalk then build_dingtalk_payload([info])
+      else build_bark_payload(info)
       end
+    post_payload(target: target, payload: payload)
+  end
+
+  def self.post_payload(target:, payload:)
+    final_url = target[:url]
+    if target[:channel] == :dingtalk
+      secret = resolve_dingtalk_secret
+      final_url = dingtalk_signed_url(final_url, secret) if present?(secret)
+    end
+    uri = URI.parse(final_url)
 
     request = Net::HTTP::Post.new(uri)
     request['Content-Type'] = 'application/json; charset=utf-8'

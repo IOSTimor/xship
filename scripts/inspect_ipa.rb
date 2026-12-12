@@ -43,7 +43,7 @@ class IpaInspector
     parser = OptionParser.new do |options|
       options.banner = "Usage: #{name} inspect <IPA_OR_APK_PATH> [options]"
       options.separator 'Inspect an exported .ipa or .apk for version, signing, domains, store checks, or size diff.'
-      options.on('--diff', 'Compare package size and top changed files between <OLD_PKG> and <NEW_PKG>') { @options[:diff] = true }
+      options.on('--diff', 'Compare package size between <OLD_PKG> and <NEW_PKG> (or `last <NEW_PKG>` via history)') { @options[:diff] = true }
       options.on('--forbid-host HOST', 'Fail if this domain (or subdomain) is found in the package (repeatable)') { |v| @options[:forbid_hosts] << v.downcase.strip }
       options.on('--expect-host HOST', 'Fail if this domain (or subdomain) is NOT found in the package (repeatable)') { |v| @options[:expect_hosts] << v.downcase.strip }
       options.on('--verbose', 'Also print extracted full URLs') { @options[:verbose] = true }
@@ -55,14 +55,23 @@ class IpaInspector
       options.separator "    #{name} inspect ./build/MyApp.ipa --forbid-host dev.example.com"
       options.separator "    #{name} inspect ./build/app-release.apk"
       options.separator "    #{name} inspect --diff ./old.ipa ./new.ipa"
+      options.separator "    #{name} inspect --diff last ./new.ipa"
     end
 
     arguments = parser.parse(argv)
     if @options[:diff]
-      raise Error, "Usage: #{name} inspect --diff <OLD_PKG> <NEW_PKG>" unless arguments.length == 2
-
-      @old_pkg = resolve_ipa_path(arguments[0])
-      @new_pkg = resolve_ipa_path(arguments[1])
+      if arguments.length == 2 && arguments[0].downcase == 'last'
+        @new_pkg = resolve_ipa_path(arguments[1])
+        @old_pkg = resolve_last_history_package(@new_pkg)
+      elsif arguments.length == 1
+        @new_pkg = resolve_ipa_path(arguments[0])
+        @old_pkg = resolve_last_history_package(@new_pkg)
+      elsif arguments.length == 2
+        @old_pkg = resolve_ipa_path(arguments[0])
+        @new_pkg = resolve_ipa_path(arguments[1])
+      else
+        raise Error, "Usage: #{name} inspect --diff <OLD_PKG|last> <NEW_PKG>"
+      end
       run_diff
       return
     end
@@ -76,6 +85,20 @@ class IpaInspector
   end
 
   private
+
+  def resolve_last_history_package(new_pkg)
+    history_path = File.join(__dir__, 'history.rb')
+    raise Error, 'xship history module (history.rb) was not found beside inspect_ipa.rb.' unless File.file?(history_path)
+
+    require history_path
+    platform = File.extname(new_pkg).downcase == '.apk' ? 'android' : 'ios'
+    record = XshipHistory.last_package(platform: platform, exclude_path: new_pkg)
+    unless record && record['package_path']
+      raise Error, "No previous #{platform} package found in xship history to diff against. Pass both <OLD_PKG> and <NEW_PKG>."
+    end
+
+    record['package_path']
+  end
 
   def resolve_ipa_path(input)
     expanded = File.expand_path(input)

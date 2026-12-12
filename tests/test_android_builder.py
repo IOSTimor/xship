@@ -37,6 +37,9 @@ elif 'assemble' in task:
     out = Path.cwd() / mod / 'build/outputs/apk/release/app-release.apk'
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(b'fixture apk')
+    mapping = Path.cwd() / mod / 'build/outputs/mapping/release/mapping.txt'
+    mapping.parent.mkdir(parents=True, exist_ok=True)
+    mapping.write_text('com.example.App -> a.a:\\n')
 ''')
         gradlew.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('PGYER_')}
@@ -66,6 +69,7 @@ elif 'assemble' in task:
         apk_res = self.run_cli('--variant', 'ProdRelease', '--module', 'mobile', '--clean', '--no-inspect')
         self.assertEqual(apk_res.returncode, 0, apk_res.stdout + apk_res.stderr)
         self.assertTrue((self.app / 'build/apk/app-release.apk').is_file())
+        self.assertTrue((self.app / 'build/apk/symbols/mapping.txt').is_file())
         calls = [json.loads(l) for l in self.calls.read_text().splitlines() if l.strip()]
         self.assertEqual(calls[0]['args'], ['clean', ':mobile:assembleProdRelease'])
 

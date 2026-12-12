@@ -11,6 +11,8 @@ require 'uri'
 class PgyerUploader
   class Error < StandardError; end
 
+  attr_reader :last_result
+
   DEFAULT_API_BASE = 'https://api.pgyer.com'
   DEFAULT_POLL_TIMEOUT = 180
   DEFAULT_POLL_INTERVAL = 3
@@ -442,7 +444,7 @@ class PgyerUploader
       options.on('--project-dir PATH', 'Project directory used to locate fastlane/.env') do |value|
         @options[:project_dir] = value
       end
-      options.on('--desc TEXT', '--pgyer-desc TEXT', 'Build update description (or PGYER_DESC)') do |value|
+      options.on('--desc TEXT', '--pgyer-desc TEXT', 'Build update description (or "auto" / "auto:5" / "auto:<tag>" from git log, or PGYER_DESC)') do |value|
         @options[:desc] = value
       end
       options.on('--install-type TYPE', '--pgyer-install-type TYPE', '1/public (default), 2/password, or 3/invite') do |value|
@@ -505,6 +507,7 @@ class PgyerUploader
       options.separator ''
       options.separator 'Examples:'
       options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA build\""
+      options.separator "    #{name} pgyer ./build/MyApp.ipa --desc auto"
       options.separator "    #{name} pgyer ./build/app-release.apk --desc \"Android QA build\""
       options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA\" --bark \"https://api.day.app/your_key\""
       options.separator "    #{name} pgyer ./build/MyApp.ipa --desc \"QA\" --notify \"https://open.feishu.cn/open-apis/bot/v2/hook/xxx\""
@@ -539,7 +542,13 @@ class PgyerUploader
     api_key = validated[:api_key]
     install_type = validated[:install_type]
     password = validated[:password]
-    desc = self.class.present?(@options[:desc]) ? @options[:desc] : (ENV['PGYER_DESC'] || ENV['PGYER_UPDATE_DESCRIPTION'])
+    raw_desc = self.class.present?(@options[:desc]) ? @options[:desc] : (ENV['PGYER_DESC'] || ENV['PGYER_UPDATE_DESCRIPTION'])
+    desc = self.class.resolve_description(
+      raw_desc,
+      project_dir: @options[:project_dir] || File.dirname(@ipa_path),
+      platform: @build_type,
+      interactive: @options[:interactive]
+    )
     channel = self.class.present?(@options[:channel]) ? @options[:channel] : ENV['PGYER_CHANNEL']
     file_name = File.basename(@ipa_path)
     file_size = File.size(@ipa_path)
@@ -584,27 +593,89 @@ class PgyerUploader
     unless @options[:wait] && self.class.present?(build_key)
       puts 'Upload finished. Skipped waiting for Pgyer build processing.'
       puts "Build Key: #{build_key}" if self.class.present?(build_key)
+      fallback_url = self.class.present?(build_key) ? "https://www.pgyer.com/#{build_key}" : nil
+      fallback_name = File.basename(@ipa_path, File.extname(@ipa_path))
+      record_history(
+        app_name: fallback_name,
+        download_url: fallback_url,
+        desc: desc
+      )
+      @last_result = {
+        app_name: fallback_name,
+        platform: @build_type,
+        desc: desc,
+        password: password,
+        download_url: fallback_url
+      }
       send_notifications(
         targets: notify_targets,
         feishu_secret: feishu_secret,
-        info: {
-          app_name: File.basename(@ipa_path, File.extname(@ipa_path)),
-          platform: @build_type,
-          desc: desc,
-          password: password,
-          download_url: self.class.present?(build_key) ? "https://www.pgyer.com/#{build_key}" : nil
-        }
+        info: @last_result
       )
       return
     end
 
     info = poll_build_info(api_key: api_key, build_key: build_key)
     result = print_result(info, build_key)
+    record_history(
+      app_name: result[:app_name],
+      version: result[:version],
+      build_version: result[:build_version],
+      download_url: result[:download_url],
+      desc: desc
+    )
+    @last_result = result.merge(platform: @build_type, desc: desc, password: password)
     send_notifications(
       targets: notify_targets,
       feishu_secret: feishu_secret,
-      info: result.merge(platform: @build_type, desc: desc, password: password)
+      info: @last_result
     )
+  end
+
+  def self.resolve_description(raw_desc, project_dir:, platform: nil, interactive: true)
+    return raw_desc unless present?(raw_desc)
+
+    changelog_path = File.join(__dir__, 'changelog.rb')
+    return raw_desc unless File.file?(changelog_path)
+
+    require changelog_path
+    return raw_desc unless XshipChangelog.auto_spec?(raw_desc)
+
+    XshipChangelog.resolve(
+      spec: raw_desc,
+      project_dir: project_dir,
+      platform: platform,
+      interactive: interactive
+    )
+  end
+
+  def record_history(app_name: nil, version: nil, build_version: nil, download_url: nil, desc: nil)
+    history_path = File.join(__dir__, 'history.rb')
+    return unless File.file?(history_path)
+
+    require history_path
+    git_ctx = nil
+    changelog_path = File.join(__dir__, 'changelog.rb')
+    if File.file?(changelog_path)
+      require changelog_path
+      git_ctx = XshipChangelog.git_context(@options[:project_dir] || File.dirname(@ipa_path))
+    end
+
+    XshipHistory.record(
+      project: @options[:project_dir] || (git_ctx ? git_ctx[:root] : nil),
+      platform: @build_type,
+      package_path: @ipa_path,
+      size_mb: (File.size(@ipa_path).to_f / (1024 * 1024)).round(2),
+      app_name: app_name || File.basename(@ipa_path, File.extname(@ipa_path)),
+      version: version,
+      build_version: build_version,
+      branch: git_ctx ? git_ctx[:branch] : nil,
+      commit: git_ctx ? git_ctx[:commit] : nil,
+      download_url: download_url,
+      desc: desc
+    )
+  rescue StandardError
+    nil
   end
 
   def self.resolve_notification_options(cli_notify: [], cli_bark: [], cli_feishu_secret: nil, notify_enabled: true, project_dir: nil, package_path: nil, interactive: true)

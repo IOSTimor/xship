@@ -35,6 +35,10 @@
 | 验包 / 体积对比 | `xship inspect <ipa\|apk>` | 不需要 | 不需要 | 解析 IPA/APK 版本、签名、域名、上架雷区；`--diff` 对比双包体积变化 |
 | 上传蒲公英 + 推送通知 | `xship pgyer <ipa\|apk>` 或 `--pgyer` | 不需要 | 不需要 Apple Key；需 `PGYER_API_KEY` | 流式上传 IPA/APK（带进度条），可选自动推送飞书群 / Bark iOS 锁屏通知 |
 | 环境一键体检 | `xship doctor` | 不需要 | 不需要 | 一键检查 Xcode、签名证书、Profile 过期预警、Flutter/Android/蒲公英与通知配置 |
+| 本地发布台账 | `xship history` | 不需要 | 不需要 | 查看历史构建与蒲公英下载短链，支持 `inspect --diff last` 与 `--desc auto` 增量日志 |
+| 预设一键交付 | `xship ship <preset>` | 不需要 | 按预设决定 | 读取项目 `.xship.yml` 串联版本号递增、钩子、构建、域名门禁、上传与通知 |
+| 跨端版本号递增 | `xship bump [build\|patch\|minor\|major]` | 不需要 | 不需要 | 自动识别 Flutter / Android / iOS 精准递增版本号，支持 `--dry-run` |
+| 生成 CI 模板 | `xship init-ci <github\|gitlab\|azure>` | 不需要 | 不需要 | 一键生成复用 `xship --non-interactive` 的标准 CI/CD YAML |
 | 初始化发布模板 | `xship init "/项目目录"` | 这是初始化动作 | 初始化时不需要 | 写入 `fastlane/` 发布配置模板 |
 | 上传 TestFlight | `xship testflight` | 需要 | 需要 | 构建 App Store 包并上传 |
 | 上传描述／截图 | `xship metadata` | 需要 | 需要 | 更新线上素材，不上传 IPA |
@@ -216,8 +220,8 @@ xship flutter "/path/to/flutter-app" \
 **2）常用操作命令**
 
 ```bash
-# 单独上传已有 IPA 或 Android APK
-xship pgyer ./build/MyApp.ipa --desc "修复登录闪退，优化首页加载"
+# 单独上传已有 IPA 或 Android APK（--desc auto 只读提取 git log，支持预览确认）
+xship pgyer ./build/MyApp.ipa --desc auto
 xship pgyer ./build/app-release.apk --desc "Android 测试包"
 
 # 设置密码安装 / 指定渠道
@@ -265,12 +269,22 @@ xship android /path/to/android-app --variant Release --pgyer --pgyer-desc "Andro
 # 输出 Google Play App Bundle (.aab)
 xship android /path/to/android-app --format appbundle --output-dir ./dist
 
-# 验包与体积对比（支持 .ipa / .apk 及 iOS 上架雷区检测）
+# 验包与体积对比（支持 .ipa / .apk、iOS 上架雷区检测及 --diff last 自动对比上次构建）
 xship inspect ./build/app-release.apk
-xship inspect --diff ./old.ipa ./new.ipa
+xship inspect --diff last ./build/MyApp.ipa
 
-# 环境一键体检（支持 --json / --warn-days 30 / --strict）
+# 环境一键体检 & 本地发布台账（只读 ~/.cache/xship/history.jsonl，零侵入项目）
 xship doctor
+xship history --limit 10
+
+# 项目预设档一键交付（.xship.yml 可提交 Git 全团队复用，支持域名门禁防发错环境）
+xship ship --init
+xship ship --list
+xship ship uat --bump build
+
+# 跨端版本号递增 & CI/CD 模板生成
+xship bump patch --dry-run
+xship init-ci github --preset uat
 ```
 
 ## 6. 发布前的一次性配置
@@ -431,6 +445,10 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 | `inspect` | 支持 `.ipa` / `.apk`；`--diff <OLD> <NEW>`（双包体积对比）、`--forbid-host HOST`、`--expect-host HOST`、`--all-domains`、`--verbose`、`--json` |
 | `pgyer` | 支持 `.ipa` / `.apk`；`--api-key`／`--pgyer-api-key`、`--build-type`（`ios`、`android`）、`--project-dir`、`--desc`／`--pgyer-desc`、`--install-type`、`--password`、`--channel`、`--poll-timeout`、`--poll-interval`、`--wait`／`--no-wait`、`--notify`、`--bark`、`--feishu-secret`、`--no-notify`、`--non-interactive`、`--dry-run` |
 | `doctor` | `--warn-days DAYS`（Profile 过期预警天数，默认 30）、`--strict`（有警告则非零退出）、`--json` |
+| `history` | `--limit N`（默认 20）、`--platform ios\|android`、`--all`、`--clear`、`--json` |
+| `ship` | `<PRESET>`、`--init`、`--list`、`--force`、`--config PATH`、`--bump build\|patch\|minor\|major`、`--xcode`、`--build-name`、`--build-number`、`--pgyer-desc`、`--no-notify`、`--non-interactive`、`--dry-run` |
+| `bump` | `build\|patch\|minor\|major`、`--type auto\|flutter\|ios\|android`、`--module NAME`、`--version X.Y.Z`、`--build N`、`--dry-run`、`--json` |
+| `init-ci` | `github\|gitlab\|azure`、`--preset NAME`、`--output PATH`、`--force`、`--dry-run` |
 | `testflight` | `--app-identifier`、`--scheme`、`--project`、`--workspace`、`--configuration`、`--version`、`--build-number`、`--changelog`、`--groups`、`--testers`、`--external`、`--wait`／`--no-wait`、`--non-interactive`、`--dry-run` |
 | `metadata` | `--app-identifier`、`--metadata`／`--no-metadata`、`--screenshots`／`--no-screenshots`、`--non-interactive`、`--dry-run` |
 | `submit` | 必填 `--version` 和 `--build-number`；可选 `--app-identifier`、`--metadata`、`--screenshots`、`--automatic-release`、`--non-interactive`、`--dry-run` |
