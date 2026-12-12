@@ -377,6 +377,95 @@ end
         data = json.loads(doc_res.stdout)
         self.assertIn('checks', data)
 
+    def test_post_build_prompt_uploads_on_choice_1_and_exits_on_enter(self):
+        pkg = self.root / 'PromptDemo.ipa'
+        pkg.write_bytes(b'PK\x03\x04' + (b'B' * 512))
+        record_file = self.root / 'prompt_http.jsonl'
+        mock_http = self.root / 'prompt_mock_http.rb'
+        mock_http.write_text(
+            '''
+require 'json'
+require 'net/http'
+require 'uri'
+
+RECORD_FILE = __RECORD_FILE__
+FakeResp = Struct.new(:code, :body)
+
+class Net::HTTP
+  def request(req, body = nil, &block)
+    path = req.uri.path
+    req_body = req.body
+    if req_body.nil? && req.body_stream
+      chunks = []
+      while (chunk = req.body_stream.read(16_384))
+        chunks << chunk
+      end
+      req_body = chunks.join
+    end
+
+    if path == '/apiv2/app/getCOSToken'
+      form = URI.decode_www_form(req_body.to_s).to_h
+      File.open(RECORD_FILE, 'a') { |f| f.puts(JSON.generate(kind: 'token', desc: form['buildUpdateDescription'])) }
+      FakeResp.new('200', JSON.generate(code: 0, data: { endpoint: 'https://cos.mock/up', key: 'k1', params: { key: 'k1' } }))
+    elsif path == '/up'
+      File.open(RECORD_FILE, 'a') { |f| f.puts(JSON.generate(kind: 'upload')) }
+      FakeResp.new('204', '')
+    elsif path == '/apiv2/app/buildInfo'
+      FakeResp.new('200', JSON.generate(code: 0, data: { buildName: 'PromptDemo', buildVersion: '1.0', buildBuildVersion: '1', buildShortcutUrl: 'pd1', buildKey: 'k1' }))
+    else
+      FakeResp.new('404', '')
+    end
+  end
+end
+'''.replace('__RECORD_FILE__', json.dumps(str(record_file))),
+            encoding='utf-8',
+        )
+
+        runner = (
+            f"require {json.dumps(str(REPO / 'scripts/lib/xship_common.rb'))}; "
+            f"XshipCommon::PostBuildPrompt.run(scripts_dir: {json.dumps(str(REPO / 'scripts'))}, "
+            f"project_dir: {json.dumps(str(self.root))}, artifacts: [{json.dumps(str(pkg))}], "
+            "interactive: true, already_uploaded: false, allow_pgyer: true)"
+        )
+        base_env = dict(self.env)
+        base_env.update({
+            'RUBYOPT': f'-r{mock_http}',
+            'XSHIP_FORCE_POST_BUILD_PROMPT': '1',
+            'PGYER_API_KEY': 'prompt_key_123',
+            'PGYER_API_BASE': 'https://api.pgyer.mock',
+            'XSHIP_HISTORY_FILE': str(self.root / 'prompt_history.jsonl'),
+        })
+
+        # 1. Press Enter -> exits without uploading
+        res_exit = subprocess.run(
+            ['ruby', '-e', runner],
+            input='\n', cwd=self.root, env=base_env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res_exit.returncode, 0, res_exit.stderr)
+        self.assertIn('Next step:', res_exit.stdout)
+        self.assertIn('1. Upload to Pgyer', res_exit.stdout)
+        self.assertFalse(record_file.exists())
+
+        # 2. Choose 1 + enter description -> uploads to Pgyer with description
+        res_up = subprocess.run(
+            ['ruby', '-e', runner],
+            input='1\nQA smoke build\n', cwd=self.root, env=base_env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res_up.returncode, 0, res_up.stdout + res_up.stderr)
+        self.assertIn('Pgyer upload succeeded!', res_up.stdout)
+        events = [json.loads(line) for line in record_file.read_text(encoding='utf-8').splitlines() if line.strip()]
+        self.assertEqual([e['kind'] for e in events], ['token', 'upload'])
+        self.assertEqual(events[0]['desc'], 'QA smoke build')
+
+        # 3. XSHIP_NO_POST_BUILD_PROMPT=1 -> never prompts
+        res_skip = subprocess.run(
+            ['ruby', '-e', runner],
+            input='1\n', cwd=self.root, env=dict(base_env, XSHIP_NO_POST_BUILD_PROMPT='1'),
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res_skip.returncode, 0, res_skip.stderr)
+        self.assertNotIn('Next step:', res_skip.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

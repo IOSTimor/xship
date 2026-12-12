@@ -179,6 +179,14 @@ class AndroidGradleBuilder
       FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
       puts "AAB exported: #{destination}"
       XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination }])
+      XshipCommon::PostBuildPrompt.run(
+        scripts_dir: __dir__,
+        project_dir: @root,
+        artifacts: [destination],
+        interactive: @options[:interactive],
+        already_uploaded: false,
+        allow_pgyer: false
+      )
       return
     end
 
@@ -205,6 +213,14 @@ class AndroidGradleBuilder
         platform: 'android',
         package_path: destination,
         symbols_path: mapping_path
+      )
+      XshipCommon::PostBuildPrompt.run(
+        scripts_dir: __dir__,
+        project_dir: @root,
+        artifacts: [destination],
+        interactive: @options[:interactive],
+        already_uploaded: false,
+        allow_pgyer: true
       )
     end
   end

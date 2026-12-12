@@ -251,4 +251,108 @@ module XshipCommon
       nil
     end
   end
+
+  module PostBuildPrompt
+    module_function
+
+    def run(scripts_dir:, project_dir:, artifacts:, interactive:, already_uploaded: false, allow_pgyer: true, uploadable_artifacts: nil)
+      return if already_uploaded || !interactive || ENV['CI'] || ENV['XSHIP_NO_POST_BUILD_PROMPT'] == '1'
+
+      interactive_io = ($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_POST_BUILD_PROMPT'] == '1'
+      return unless interactive_io
+
+      files = Array(artifacts).compact.select { |p| File.file?(p.to_s) }
+      return if files.empty?
+
+      candidate_uploads = uploadable_artifacts ? Array(uploadable_artifacts).compact : files
+      uploadable = allow_pgyer ? candidate_uploads.select { |p| File.file?(p.to_s) && %w[.ipa .apk].include?(File.extname(p).downcase) } : []
+      is_mac = RUBY_PLATFORM.include?('darwin')
+
+      actions = []
+      actions << [:pgyer, 'Upload to Pgyer'] unless uploadable.empty?
+      actions << [:reveal, 'Reveal in Finder'] if is_mac
+      return if actions.empty?
+
+      actions << [:done, 'Done [default]']
+      default_num = actions.length
+
+      $stdout.puts "\nNext step:"
+      actions.each_with_index do |(_, label), idx|
+        $stdout.puts "  #{idx + 1}. #{label}"
+      end
+
+      choice = loop do
+        $stdout.print "Select [1-#{actions.length}, Enter for #{default_num}]: "
+        $stdout.flush
+        input = $stdin.gets
+        break :done if input.nil? || input.strip.empty?
+
+        index = Integer(input.strip, 10) rescue nil
+        break actions[index - 1][0] if index && index.between?(1, actions.length)
+
+        $stdout.puts "Enter a number from 1 to #{actions.length}, or press Enter to exit."
+      end
+
+      case choice
+      when :reveal
+        system('open', '-R', files.first)
+      when :pgyer
+        run_interactive_pgyer_upload(scripts_dir: scripts_dir, project_dir: project_dir, files: uploadable)
+      end
+    end
+
+    def run_interactive_pgyer_upload(scripts_dir:, project_dir:, files:)
+      uploader_path = File.join(scripts_dir, 'upload_pgyer.rb')
+      unless File.file?(uploader_path)
+        warn 'Error: upload_pgyer.rb not found.'
+        return
+      end
+
+      require uploader_path
+      validated = PgyerUploader.validate_options!(
+        project_dir: project_dir,
+        ipa_path: files.first,
+        interactive: true
+      )
+
+      $stdout.print 'Update description (Enter for none, or "auto" for git log): '
+      $stdout.flush
+      raw_desc = $stdin.gets&.strip
+      raw_desc = nil if raw_desc.nil? || raw_desc.empty?
+      resolved_desc =
+        if PgyerUploader.present?(raw_desc)
+          PgyerUploader.resolve_description(
+            raw_desc,
+            project_dir: project_dir,
+            platform: files.length > 1 ? nil : PgyerUploader.detect_build_type(files.first),
+            interactive: true
+          )
+        end
+
+      notify_targets, feishu_secret = PgyerUploader.resolve_notification_options(
+        notify_enabled: true,
+        project_dir: project_dir,
+        package_path: files.first,
+        interactive: true
+      )
+
+      results = []
+      files.each do |pkg|
+        args = [pkg, '--project-dir', project_dir, '--api-key', validated[:api_key], '--no-notify']
+        args += ['--desc', resolved_desc] if PgyerUploader.present?(resolved_desc)
+        uploader = PgyerUploader.new(args)
+        results << uploader.last_result if uploader.last_result
+      end
+
+      return if notify_targets.empty? || results.empty?
+
+      notifier_path = File.join(scripts_dir, 'notify.rb')
+      return unless File.file?(notifier_path)
+
+      require notifier_path
+      XshipNotifier.send_combined(targets: notify_targets, items: results, feishu_secret: feishu_secret)
+    rescue PgyerUploader::Error => e
+      warn "Error: #{e.message}"
+    end
+  end
 end

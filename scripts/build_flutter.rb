@@ -281,6 +281,21 @@ class FlutterIpaBuilder
     XshipCommon::Artifacts.write_result_json(@options[:result_json], @exported_artifacts)
     send_combined_notifications_if_needed!
     puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
+    unless @options[:pgyer]
+      uploadable_artifacts = @exported_artifacts.filter_map do |item|
+        next if item[:platform] == 'ios' && @options[:export_method] == 'app-store'
+        item[:path]
+      end
+      XshipCommon::PostBuildPrompt.run(
+        scripts_dir: __dir__,
+        project_dir: @root,
+        artifacts: @exported_artifacts.map { |i| i[:path] },
+        uploadable_artifacts: uploadable_artifacts,
+        interactive: @options[:interactive],
+        already_uploaded: false,
+        allow_pgyer: !uploadable_artifacts.empty?
+      )
+    end
   end
 
   def dual_pgyer_upload?

@@ -1,8 +1,8 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/install.sh"
-  version "2.6.0"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/install.sh"
+  version "2.6.1"
   sha256 "2261781aba67a695491d70617c944f807a45b7924510749b2233120e6f8c410e"
   license "MIT"
 
@@ -11,72 +11,72 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "xship-common" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/lib/xship_common.rb"
-    sha256 "bffa02e73a0a25b1eb54b823600fe65220932ea4f3470fd1b9870368e913d230"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/lib/xship_common.rb"
+    sha256 "ac3916993089fd066e9e7942e5f24d231c4fa4dfe267380f0d1b1c220bfa69cd"
   end
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/build_local.rb"
-    sha256 "e216318933d3a5e221658b4d585d7b97280aca72a7fb70e78fce4b5d0ff8262f"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/build_local.rb"
+    sha256 "80829f66f7b6726a3f98f4ee19cd753467dd3307d55faab7adfee8efccbb485e"
   end
 
   resource "android-gradle-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/build_android.rb"
-    sha256 "a813fbb8a759a718402d728e372f81668b3116503793ce901e16b67c6e3a6db4"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/build_android.rb"
+    sha256 "4d8d71e9d5905d235ead64e2bdfc590e6302c5e6457109d9b2f97d4b23f762ea"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/build_flutter.rb"
-    sha256 "b2aa01b2509653b3203de34b43455d80132b18c6fb68f2ed380126bdad186b4e"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/build_flutter.rb"
+    sha256 "7c3cf06282f83154cacf0f01bdcc5d43264f2eb68ee57edc32713c2e17049dad"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/inspect_ipa.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/inspect_ipa.rb"
     sha256 "15e0ed8771692cda178e53f8bea2a46940a96a0acf34229ef00bcccffcc2edf0"
   end
 
   resource "pgyer-uploader" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/upload_pgyer.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/upload_pgyer.rb"
     sha256 "e9189f02980eb29ab2dd572a9b0c0cbb5455106c46b1d7fe3363b0d10f7babed"
   end
 
   resource "xship-notifier" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/notify.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/notify.rb"
     sha256 "fe91af7c80452e543214e6a5140e72dcb07fd6c782f9a3b7b7d08088554bcb7e"
   end
 
   resource "xship-doctor" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/doctor.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/doctor.rb"
     sha256 "cf5988bc939e750d3b302a9328f3a14d87ca54ad0ada5ef3477cc29604520c1c"
   end
 
   resource "xship-history" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/history.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/history.rb"
     sha256 "1f694793abbbf322c1c4ffea06a26558bf60c4d7b282cff6f0f45ed6d33e74ae"
   end
 
   resource "xship-changelog" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/changelog.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/changelog.rb"
     sha256 "f7b3cdf8a91e6abafc3ad4afff97991c38b5121375376845185eafd5049a50d1"
   end
 
   resource "xship-bump" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/bump.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/bump.rb"
     sha256 "8e0c352b9aa8e08d5a3fc99fa2a3987472997e9df628bca2cd12f0916c4610e0"
   end
 
   resource "xship-ship" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/ship.rb"
-    sha256 "ad74dc7d531aec96c37723f9a9dd381d857fe54ed00e9a89b544eb5c0b331986"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/ship.rb"
+    sha256 "ff3fe0b2ea7b42624e3627341b25675c47e66477328f88b23a943e949622f331"
   end
 
   resource "xship-init-ci" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/init_ci.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/init_ci.rb"
     sha256 "e12cf9a3f1c991470fe87a205493fabe145dae4e811b82c986aa642b6bbc9337"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.0/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.6.1/scripts/release.rb"
     sha256 "9341d0864bbf2da559f026f6bbc0661e6dbbb26b77fbe5fb7bbfa525056885b2"
   end
 
@@ -143,7 +143,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.6.0"
+      export REPO_REF="v2.6.1"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"

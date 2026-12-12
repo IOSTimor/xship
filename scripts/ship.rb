@@ -489,7 +489,7 @@ class XshipShipper
   end
 
   def run_step!(label, command)
-    ok = system(*command, chdir: @root)
+    ok = system({ 'XSHIP_NO_POST_BUILD_PROMPT' => '1' }, *command, chdir: @root)
     return if ok
 
     code = $? ? $?.exitstatus : 1

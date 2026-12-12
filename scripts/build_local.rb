@@ -325,6 +325,14 @@ class LocalIpaBuilder
         symbols_path: dsym,
         app_name: @scheme
       )
+      XshipCommon::PostBuildPrompt.run(
+        scripts_dir: __dir__,
+        project_dir: @root,
+        artifacts: [ipa],
+        interactive: @options[:interactive],
+        already_uploaded: false,
+        allow_pgyer: @options[:export_method] != 'app-store'
+      )
     end
   end
 
