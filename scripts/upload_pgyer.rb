@@ -161,7 +161,7 @@ class PgyerUploader
 
         @last_render_at = now
         line = format_tty_line(uploaded, total, percent, now)
-        @io.print("\r#{line}")
+        @io.print("\r#{line}\e[K")
         @io.print("\n") if done
         @io.flush
         @finished = true if done

@@ -287,52 +287,62 @@ class LocalIpaBuilder
     end
 
     started_at = XshipCommon::Timing.now
+    @diagnostics = XshipCommon::BuildDiagnostics::Collector.new
     command = fastlane
-    # Isolate gym from the app's Fastfile, Gymfile, plugins, dotenv and Bundler config.
-    Dir.mktmpdir('ios-local-ipa-') do |temporary|
-      plist = File.join(temporary, 'ExportOptions.plist')
-      write_plist(plist, options)
-      arguments = [command, 'run', 'build_app', "#{@container_arguments.first.delete_prefix('-')}:#{@container}",
-                   "scheme:#{@scheme}", "configuration:#{@options[:configuration]}", 'sdk:iphoneos',
-                   'destination:generic/platform=iOS', "export_method:#{@options[:export_method]}",
-                   "export_options:#{plist}", "output_directory:#{output}", "output_name:#{name}", 'clean:true']
-      if options['signingStyle'] == 'automatic' && @options[:provisioning_updates]
-        arguments.concat(['xcargs:-allowProvisioningUpdates', 'export_xcargs:-allowProvisioningUpdates'])
+    begin
+      # Isolate gym from the app's Fastfile, Gymfile, plugins, dotenv and Bundler config.
+      Dir.mktmpdir('ios-local-ipa-') do |temporary|
+        plist = File.join(temporary, 'ExportOptions.plist')
+        write_plist(plist, options)
+        arguments = [command, 'run', 'build_app', "#{@container_arguments.first.delete_prefix('-')}:#{@container}",
+                     "scheme:#{@scheme}", "configuration:#{@options[:configuration]}", 'sdk:iphoneos',
+                     'destination:generic/platform=iOS', "export_method:#{@options[:export_method]}",
+                     "export_options:#{plist}", "output_directory:#{output}", "output_name:#{name}", 'clean:true']
+        if options['signingStyle'] == 'automatic' && @options[:provisioning_updates]
+          arguments.concat(['xcargs:-allowProvisioningUpdates', 'export_xcargs:-allowProvisioningUpdates'])
+        end
+        environment = ENV.keys.select { |key| key.start_with?('GYM_', 'BUNDLE_') }.each_with_object({}) { |key, clean| clean[key] = nil }
+        environment.merge!('RUBYOPT' => nil, 'FASTLANE_SKIP_UPDATE_CHECK' => '1', 'FASTLANE_OPT_OUT_USAGE' => '1')
+        environment['DEVELOPER_DIR'] = @developer_dir if @developer_dir
+        success, _code = @diagnostics.run_and_stream(environment, *arguments, chdir: temporary, platform: 'ios')
+        raise Error, 'IPA export failed. Review the Xcode/fastlane error above; check signing and project dependencies.' unless success
       end
-      environment = ENV.keys.select { |key| key.start_with?('GYM_', 'BUNDLE_') }.each_with_object({}) { |key, clean| clean[key] = nil }
-      environment.merge!('RUBYOPT' => nil, 'FASTLANE_SKIP_UPDATE_CHECK' => '1', 'FASTLANE_OPT_OUT_USAGE' => '1')
-      environment['DEVELOPER_DIR'] = @developer_dir if @developer_dir
-      success = system(environment, *arguments, chdir: temporary)
-      raise Error, 'IPA export failed. Review the Xcode/fastlane error above; check signing and project dependencies.' unless success
-    end
-    ipa = File.join(output, name)
-    raise Error, "fastlane completed but did not produce #{ipa}" unless File.file?(ipa)
+      ipa = File.join(output, name)
+      raise Error, "fastlane completed but did not produce #{ipa}" unless File.file?(ipa)
 
-    elapsed = XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)
-    puts "IPA generated: #{ipa} (#{elapsed})"
-    dsym = Dir.glob(File.join(output, '*.dSYM.zip')).max_by { |p| File.mtime(p) }
-    puts "dSYM archived: #{dsym}" if dsym
-    XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'ios', path: ipa, symbols_path: dsym }.compact])
-    run_ipa_inspect(ipa) if @options[:inspect]
-    if @options[:pgyer]
-      upload_to_pgyer!(ipa)
-    else
-      XshipCommon::HistoryBridge.record_local(
-        scripts_dir: __dir__,
-        project: @root,
-        platform: 'ios',
-        package_path: ipa,
-        symbols_path: dsym,
-        app_name: @scheme
+      elapsed = XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)
+      puts "IPA generated: #{ipa} (#{elapsed})"
+      dsym = Dir.glob(File.join(output, '*.dSYM.zip')).max_by { |p| File.mtime(p) }
+      puts "dSYM archived: #{dsym}" if dsym
+      XshipCommon::Artifacts.write_result_json(
+        @options[:result_json],
+        [{ platform: 'ios', path: ipa, symbols_path: dsym }.compact],
+        diagnostics: @diagnostics.items
       )
-      XshipCommon::PostBuildPrompt.run(
-        scripts_dir: __dir__,
-        project_dir: @root,
-        artifacts: [ipa],
-        interactive: @options[:interactive],
-        already_uploaded: false,
-        allow_pgyer: @options[:export_method] != 'app-store'
-      )
+      run_ipa_inspect(ipa) if @options[:inspect]
+      if @options[:pgyer]
+        upload_to_pgyer!(ipa)
+      else
+        XshipCommon::HistoryBridge.record_local(
+          scripts_dir: __dir__,
+          project: @root,
+          platform: 'ios',
+          package_path: ipa,
+          symbols_path: dsym,
+          app_name: @scheme
+        )
+        XshipCommon::PostBuildPrompt.run(
+          scripts_dir: __dir__,
+          project_dir: @root,
+          artifacts: [ipa],
+          interactive: @options[:interactive],
+          already_uploaded: false,
+          allow_pgyer: @options[:export_method] != 'app-store'
+        )
+      end
+    ensure
+      XshipCommon::Artifacts.write_diagnostics_if_missing(@options[:result_json], @diagnostics&.items)
+      @diagnostics&.render_summary
     end
   end
 

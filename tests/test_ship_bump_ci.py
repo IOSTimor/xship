@@ -466,6 +466,91 @@ end
         self.assertEqual(res_skip.returncode, 0, res_skip.stderr)
         self.assertNotIn('Next step:', res_skip.stdout)
 
+    def test_build_diagnostics_captures_ios_and_android_action_items(self):
+        script = (
+            f"require {json.dumps(str(REPO / 'scripts/lib/xship_common.rb'))}; "
+            "c = XshipCommon::BuildDiagnostics::Collector.new; "
+            "ios_log = <<~LOG\n"
+            "  To ensure your app continues to launch on upcoming iOS versions, UIScene lifecycle support will soon be required. Please see https://flutter.dev/to/uiscene-migration for\n"
+            "  The following plugins do not support Swift Package Manager for ios:\n"
+            "    - flutter_keyboard_visibility\n"
+            "    - flutter_secure_storage\n"
+            "  This will become an error in a future version of Flutter.\n"
+            "  Run script build phase 'Run Script' will be run during every build because it does not specify any outputs. (in target 'KubanClientDev' from project 'KubanClient')\n"
+            "LOG\n"
+            "android_log = <<~LOG\n"
+            "  > Error: Your project's Gradle version (8.11.1) is lower than Flutter's minimum supported version of 8.14.0. Please upgrade your Gradle version.\n"
+            "  │ [!] Starting AGP 9+, only the new DSL interface will be read. │\n"
+            "LOG\n"
+            "c.feed_text(ios_log, platform: 'ios'); "
+            "c.feed_text(android_log, platform: 'android'); "
+            "c.render_summary($stdout)"
+        )
+        res = subprocess.run(
+            ['ruby', '-e', script],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = res.stdout
+        self.assertIn('待整改项汇总 (5)', out)
+        self.assertIn('[iOS]', out)
+        self.assertIn('UIScene', out)
+        self.assertIn('https://flutter.dev/to/uiscene-migration', out)
+        self.assertIn('2 个 Flutter 插件暂不支持 Swift Package Manager', out)
+        self.assertIn("Xcode Run Script 'Run Script' (target 'KubanClientDev')", out)
+        self.assertIn('[Android]', out)
+        self.assertIn('Gradle 版本 (8.11.1) 低于 Flutter 最低要求 (8.14.0)', out)
+        self.assertIn('AGP 9+', out)
+
+        # Clean logs produce no output at all
+        clean_res = subprocess.run(
+            ['ruby', '-e', f"require {json.dumps(str(REPO / 'scripts/lib/xship_common.rb'))}; c = XshipCommon::BuildDiagnostics::Collector.new; c.feed_text('Archive Succeeded\\n', platform: 'ios'); c.render_summary($stdout)"],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(clean_res.returncode, 0, clean_res.stderr)
+        self.assertEqual(clean_res.stdout.strip(), '')
+
+    def test_flutter_passes_no_pub_and_custom_flutter_args(self):
+        flutter_dir = self.root / 'flutter_args_app'
+        (flutter_dir / 'android').mkdir(parents=True)
+        (flutter_dir / 'pubspec.yaml').write_text('name: args_demo\n', encoding='utf-8')
+        res = self.run_xship(
+            'flutter', str(flutter_dir),
+            '--platform', 'android',
+            '--skip-pub-get',
+            '--flutter-arg', '--android-skip-build-dependency-validation',
+            '--dry-run',
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('--no-pub', res.stdout)
+        self.assertIn('--android-skip-build-dependency-validation', res.stdout)
+
+    def test_ship_renders_diagnostics_even_when_build_fails(self):
+        android_dir = self.root / 'ship_fail_diag'
+        (android_dir / 'app').mkdir(parents=True)
+        gradlew = android_dir / 'gradlew'
+        gradlew.write_text(
+            '#!/bin/sh\n'
+            'echo "Error: Your project\'s Gradle version (8.11.1) is lower than Flutter\'s minimum supported version of 8.14.0."\n'
+            'echo "Starting AGP 9+, only the new DSL interface will be read."\n'
+            'exit 1\n',
+            encoding='utf-8',
+        )
+        gradlew.chmod(0o755)
+        (android_dir / '.xship.yml').write_text(
+            'presets:\n'
+            '  uat:\n'
+            '    type: android\n'
+            '    format: apk\n'
+            '    variant: Release\n',
+            encoding='utf-8',
+        )
+        res = self.run_xship('ship', 'uat', str(android_dir), '--non-interactive')
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('待整改项汇总 (2)', res.stdout)
+        self.assertIn('Gradle 版本 (8.11.1) 低于 Flutter 最低要求 (8.14.0)', res.stdout)
+        self.assertIn('AGP 9+', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

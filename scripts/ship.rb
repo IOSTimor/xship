@@ -277,10 +277,11 @@ class XshipShipper
     output_dir = preset['output_dir'] ? File.expand_path(preset['output_dir'].to_s, @root) : nil
     started_at = Time.now
     result_json_path = nil
-    if has_host_guards && !@options[:dry_run]
+    unless @options[:dry_run]
       result_json_path = File.join(Dir.tmpdir, "xship_ship_result_#{Process.pid}_#{Time.now.to_i}.json")
     end
 
+    ship_diagnostics = XshipCommon::BuildDiagnostics::Collector.new
     begin
       builder_cmd = build_command(
         type,
@@ -288,7 +289,8 @@ class XshipShipper
         include_pgyer: wants_pgyer && !defer_upload,
         result_json_path: result_json_path
       )
-      run_step!("build (#{type})", builder_cmd)
+      run_step!("build (#{type})", builder_cmd, suppress_diagnostics: true)
+      ship_diagnostics.merge_external(read_result_diagnostics(result_json_path))
 
       # 4. Host guards + deferred upload
       if has_host_guards
@@ -310,21 +312,23 @@ class XshipShipper
           run_deferred_pgyer_uploads(artifacts, preset) if defer_upload
         end
       end
-    ensure
-      FileUtils.rm_f(result_json_path) if result_json_path
-    end
 
-    # 5. Optional post_build hook
-    if preset['post_build'] && !preset['post_build'].to_s.strip.empty?
-      if @options[:dry_run]
-        puts "Dry run: would run post_build hook: #{preset['post_build']}"
-      else
-        run_shell_hook!('post_build', preset['post_build'].to_s)
+      # 5. Optional post_build hook
+      if preset['post_build'] && !preset['post_build'].to_s.strip.empty?
+        if @options[:dry_run]
+          puts "Dry run: would run post_build hook: #{preset['post_build']}"
+        else
+          run_shell_hook!('post_build', preset['post_build'].to_s)
+        end
       end
-    end
 
-    unless @options[:dry_run]
-      puts "Ship '#{@preset_name}' completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - ship_started)}."
+      unless @options[:dry_run]
+        puts "Ship '#{@preset_name}' completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - ship_started)}."
+      end
+    ensure
+      ship_diagnostics.merge_external(read_result_diagnostics(result_json_path)) if result_json_path
+      ship_diagnostics.render_summary
+      FileUtils.rm_f(result_json_path) if result_json_path
     end
   end
 
@@ -373,6 +377,7 @@ class XshipShipper
       Array(preset['dart_defines']).each { |d| cmd += ['--dart-define', d.to_s] }
       Array(preset['dart_define_files']).each { |f| cmd += ['--dart-define-from-file', f.to_s] }
       cmd += ['--dart-define-from-file', preset['dart_define_from_file'].to_s] if preset['dart_define_from_file']
+      Array(preset['flutter_args']).each { |a| cmd += ['--flutter-arg', a.to_s] }
       cmd << '--fvm' if preset['fvm'] == true
       cmd += ['--flutter-bin', preset['flutter_bin'].to_s] if preset['flutter_bin']
       xcode = @options[:xcode] || preset['xcode']
@@ -488,8 +493,19 @@ class XshipShipper
         .sort_by { |p| File.mtime(p) }
   end
 
-  def run_step!(label, command)
-    ok = system({ 'XSHIP_NO_POST_BUILD_PROMPT' => '1' }, *command, chdir: @root)
+  def read_result_diagnostics(path)
+    return [] unless path && File.file?(path)
+
+    data = JSON.parse(File.read(path, encoding: 'UTF-8'))
+    Array(data['diagnostics'])
+  rescue StandardError
+    []
+  end
+
+  def run_step!(label, command, suppress_diagnostics: false)
+    step_env = { 'XSHIP_NO_POST_BUILD_PROMPT' => '1' }
+    step_env['XSHIP_SUPPRESS_DIAGNOSTICS_SUMMARY'] = '1' if suppress_diagnostics
+    ok = system(step_env, *command, chdir: @root)
     return if ok
 
     code = $? ? $?.exitstatus : 1

@@ -24,6 +24,8 @@ class IpaInspector
     firebaseio.com firebaseapp.com crashlytics.com googleapis.com gstatic.com
     google.com mtcaptcha.com linkedin.com facebook.com fbcdn.net twitter.com
     sentry.io bugly.qq.com umeng.com
+    flutter.dev pub.dev dart.dev dartlang.org googlesource.com
+    developer.mozilla.org github.com ibm.com
   ].freeze
 
   CONFIG_EXTENSIONS = %w[.json .plist .env .xcconfig .yaml .yml .txt .cfg .conf].freeze

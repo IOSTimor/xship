@@ -155,14 +155,19 @@ class AndroidGradleBuilder
     end
 
     started_at = XshipCommon::Timing.now
-    ok = system(*command, chdir: @root)
-    unless ok
-      code = $? ? $?.exitstatus : 1
-      raise Error, "Gradle build failed (exit #{code}): #{command.shelljoin}"
-    end
+    @diagnostics = XshipCommon::BuildDiagnostics::Collector.new
+    begin
+      ok, code = @diagnostics.run_and_stream({}, *command, chdir: @root, platform: 'android')
+      unless ok
+        raise Error, "Gradle build failed (exit #{code}): #{command.shelljoin}"
+      end
 
-    export_artifact!
-    puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
+      export_artifact!
+      puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
+    ensure
+      XshipCommon::Artifacts.write_diagnostics_if_missing(@options[:result_json], @diagnostics&.items)
+      @diagnostics&.render_summary
+    end
   end
 
   def export_artifact!
@@ -178,7 +183,7 @@ class AndroidGradleBuilder
       destination = File.join(@output_dir, File.basename(source))
       FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
       puts "AAB exported: #{destination}"
-      XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination }])
+      XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination }], diagnostics: @diagnostics&.items)
       XshipCommon::PostBuildPrompt.run(
         scripts_dir: __dir__,
         project_dir: @root,
@@ -202,7 +207,7 @@ class AndroidGradleBuilder
     puts "APK exported: #{destination}"
     mapping_path = archive_android_mapping(mod_dir)
     puts "Mapping archived: #{mapping_path}" if mapping_path
-    XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination, symbols_path: mapping_path }.compact])
+    XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination, symbols_path: mapping_path }.compact], diagnostics: @diagnostics&.items)
     run_apk_inspect(destination) if @options[:inspect]
     if @options[:pgyer]
       upload_to_pgyer!(destination)

@@ -24,6 +24,7 @@ class FlutterIpaBuilder
       export_method_explicit: false,
       dart_defines: [],
       dart_define_files: [],
+      flutter_args: [],
       clean: false,
       skip_pub_get: false,
       fvm: false,
@@ -64,6 +65,7 @@ class FlutterIpaBuilder
       options.on('--build-number NUMBER', 'Override build number (e.g. 42)') { |value| @options[:build_number] = value }
       options.on('--dart-define KEY=VALUE', 'Pass a --dart-define entry (repeatable)') { |value| @options[:dart_defines] << value }
       options.on('--dart-define-from-file PATH', 'Pass a --dart-define-from-file path (repeatable)') { |value| @options[:dart_define_files] << value }
+      options.on('--flutter-arg ARG', 'Pass an extra raw argument to flutter build (repeatable, e.g. --android-skip-build-dependency-validation)') { |value| @options[:flutter_args] << value }
       options.on('--output-dir PATH', 'Copy exported artifacts into this directory (default: build/ipa, build/apk, or build/artifacts)') do |value|
         @options[:output_dir] = value
       end
@@ -206,6 +208,7 @@ class FlutterIpaBuilder
 
   def common_build_flags
     flags = []
+    flags << '--no-pub' unless @options[:flutter_args].include?('--pub')
     flags += ['--flavor', @options[:flavor]] if @options[:flavor]
     flags += ['--target', @options[:target]] if @options[:target]
     flags += ["--build-name=#{@options[:build_name]}"] if @options[:build_name]
@@ -214,6 +217,7 @@ class FlutterIpaBuilder
     @options[:dart_define_files].each do |path|
       flags += ["--dart-define-from-file=#{File.expand_path(path, @root)}"]
     end
+    flags.concat(@options[:flutter_args])
     flags
   end
 
@@ -265,36 +269,47 @@ class FlutterIpaBuilder
     end
 
     started_at = XshipCommon::Timing.now
+    @diagnostics = XshipCommon::BuildDiagnostics::Collector.new
     child_env = @developer_dir ? { 'DEVELOPER_DIR' => @developer_dir } : {}
-    commands.each do |command|
-      ok = system(child_env, *command, chdir: @root)
-      next if ok
+    begin
+      commands.each do |command|
+        cmd_platform =
+          if command.include?('apk') || command.include?('appbundle')
+            'android'
+          else
+            'ios'
+          end
+        ok, code = @diagnostics.run_and_stream(child_env, *command, chdir: @root, platform: cmd_platform)
+        next if ok
 
-      code = $? ? $?.exitstatus : 1
-      raise Error, "Command failed (exit #{code}): #{command.shelljoin}"
-    end
-
-    @exported_artifacts = []
-    @uploaded_results = []
-    export_ipa! if build_ios?
-    export_android! if build_android?
-    XshipCommon::Artifacts.write_result_json(@options[:result_json], @exported_artifacts)
-    send_combined_notifications_if_needed!
-    puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
-    unless @options[:pgyer]
-      uploadable_artifacts = @exported_artifacts.filter_map do |item|
-        next if item[:platform] == 'ios' && @options[:export_method] == 'app-store'
-        item[:path]
+        raise Error, "Command failed (exit #{code}): #{command.shelljoin}"
       end
-      XshipCommon::PostBuildPrompt.run(
-        scripts_dir: __dir__,
-        project_dir: @root,
-        artifacts: @exported_artifacts.map { |i| i[:path] },
-        uploadable_artifacts: uploadable_artifacts,
-        interactive: @options[:interactive],
-        already_uploaded: false,
-        allow_pgyer: !uploadable_artifacts.empty?
-      )
+
+      @exported_artifacts = []
+      @uploaded_results = []
+      export_ipa! if build_ios?
+      export_android! if build_android?
+      XshipCommon::Artifacts.write_result_json(@options[:result_json], @exported_artifacts, diagnostics: @diagnostics.items)
+      send_combined_notifications_if_needed!
+      puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
+      unless @options[:pgyer]
+        uploadable_artifacts = @exported_artifacts.filter_map do |item|
+          next if item[:platform] == 'ios' && @options[:export_method] == 'app-store'
+          item[:path]
+        end
+        XshipCommon::PostBuildPrompt.run(
+          scripts_dir: __dir__,
+          project_dir: @root,
+          artifacts: @exported_artifacts.map { |i| i[:path] },
+          uploadable_artifacts: uploadable_artifacts,
+          interactive: @options[:interactive],
+          already_uploaded: false,
+          allow_pgyer: !uploadable_artifacts.empty?
+        )
+      end
+    ensure
+      XshipCommon::Artifacts.write_diagnostics_if_missing(@options[:result_json], @diagnostics&.items)
+      @diagnostics&.render_summary
     end
   end
 

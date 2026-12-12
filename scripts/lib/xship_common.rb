@@ -213,10 +213,186 @@ module XshipCommon
   module Artifacts
     module_function
 
-    def write_result_json(path, items)
+    def write_result_json(path, items, diagnostics: nil)
       return unless path && !path.to_s.strip.empty?
 
-      File.write(File.expand_path(path), JSON.pretty_generate(artifacts: items), encoding: 'UTF-8')
+      payload = { artifacts: items }
+      payload[:diagnostics] = diagnostics if diagnostics && !diagnostics.empty?
+      File.write(File.expand_path(path), JSON.pretty_generate(payload), encoding: 'UTF-8')
+    end
+
+    def write_diagnostics_if_missing(path, diagnostics)
+      return unless path && !path.to_s.strip.empty?
+      return if File.file?(File.expand_path(path))
+      return if diagnostics.nil? || diagnostics.empty?
+
+      write_result_json(path, [], diagnostics: diagnostics)
+    end
+  end
+
+  module BuildDiagnostics
+    class Collector
+      def initialize
+        @items = []
+        @seen = {}
+        @spm_plugins = []
+        @collecting_spm = false
+      end
+
+      def run_and_stream(env, *command, chdir:, platform:)
+        if ENV['XSHIP_RAW_TTY'] == '1'
+          ok = system(env, *command, chdir: chdir)
+          code = $? ? $?.exitstatus : (ok ? 0 : 1)
+          return [ok == true, code]
+        end
+
+        status = nil
+        Open3.popen2e(env, *command, chdir: chdir) do |stdin, stdout_err, wait_thr|
+          stdin.close
+          buffer = +''
+          begin
+            loop do
+              chunk = stdout_err.readpartial(4096)
+              $stdout.write(chunk)
+              $stdout.flush
+              buffer << chunk.encode('UTF-8', invalid: :replace, undef: :replace, replace: '')
+              while (idx = buffer.index(/[\r\n]/))
+                line = buffer.slice!(0..idx)
+                safe_feed(line, platform: platform)
+              end
+            end
+          rescue EOFError
+            safe_feed(buffer, platform: platform) unless buffer.empty?
+          rescue Interrupt
+            begin
+              Process.kill('INT', wait_thr.pid)
+              wait_thr.join(2)
+            rescue Errno::ESRCH, Errno::EPERM
+              nil
+            end
+            raise
+          end
+          status = wait_thr.value
+        end
+        code = status ? status.exitstatus : 1
+        [status&.success? == true, code]
+      end
+
+      def feed_text(text, platform:)
+        text.to_s.each_line { |line| safe_feed(line, platform: platform) }
+      end
+
+      def items
+        result = @items.dup
+        unless @spm_plugins.empty?
+          plugins = @spm_plugins.uniq
+          preview = plugins.length > 6 ? "#{plugins.first(6).join(', ')} 等 #{plugins.length} 个" : plugins.join(', ')
+          result << {
+            'platform' => 'ios',
+            'code' => 'flutter_spm',
+            'title' => "#{plugins.length} 个 Flutter 插件暂不支持 Swift Package Manager: #{preview}",
+            'hint' => '建议后续升级相关插件或关注其 SPM 适配进展'
+          }
+        end
+        result
+      end
+
+      def merge_external(list)
+        Array(list).each do |entry|
+          next unless entry.is_a?(Hash)
+
+          key = "#{entry['platform']}:#{entry['code']}:#{entry['title']}"
+          next if @seen[key]
+
+          @seen[key] = true
+          @items << entry
+        end
+      end
+
+      def render_summary(io = $stdout)
+        return if ENV['XSHIP_SUPPRESS_DIAGNOSTICS_SUMMARY'] == '1'
+
+        all = items
+        return if all.empty?
+
+        io.puts ''
+        io.puts "================ 待整改项汇总 (#{all.length}) ================"
+        %w[ios android].each do |plat|
+          group = all.select { |i| i['platform'] == plat }
+          next if group.empty?
+
+          label = plat == 'ios' ? 'iOS' : 'Android'
+          io.puts "[#{label}]"
+          group.each_with_index do |item, idx|
+            io.puts "  #{idx + 1}. #{item['title']}"
+            io.puts "     -> #{item['hint']}" if item['hint'] && !item['hint'].empty?
+          end
+        end
+        io.puts '=================================================='
+      end
+
+      private
+
+      def safe_feed(raw_line, platform:)
+        line = raw_line.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '').strip
+        return if line.empty?
+
+        if @collecting_spm
+          if line =~ /\A-\s+([a-zA-Z0-9_.-]+)\z/
+            @spm_plugins << Regexp.last_match(1)
+            return
+          else
+            @collecting_spm = false
+          end
+        end
+
+        if line.include?('The following plugins do not support Swift Package Manager for ios')
+          @collecting_spm = true
+          return
+        end
+
+        # iOS rules
+        if line.match?(/UIScene lifecycle support will soon be required/i)
+          url = line[%r{https?://\S+}]
+          add_item('ios', 'ios_uiscene', '缺少 UIScene 生命周期支持（后续 iOS 版本将强制要求）', url ? "参考迁移指南: #{url}" : '请迁移至 UIScene 生命周期')
+        elsif line =~ /Run script build phase ['"]([^'"]+)['"] will be run during every build because it does not specify any outputs.*?\(in target ['"]([^'"]+)['"]/i
+          phase_name = Regexp.last_match(1)
+          target_name = Regexp.last_match(2)
+          add_item('ios', "xcode_run_script:#{target_name}:#{phase_name}", "Xcode Run Script '#{phase_name}' (target '#{target_name}') 未声明 outputs，每次构建都会重复执行", '在 Build Phases 中补充 Output Files 或取消勾选 Based on dependency analysis')
+        elsif line =~ /The iOS deployment target ['"]?IPHONEOS_DEPLOYMENT_TARGET['"]? is set to ([0-9.]+), but the range of supported deployment target versions is ([0-9.]+) to ([0-9.]+)/i
+          cur = Regexp.last_match(1)
+          min = Regexp.last_match(2)
+          add_item('ios', "ios_deploy_target:#{cur}", "iOS Deployment Target (#{cur}) 低于当前 Xcode 支持范围 (#{min}+)", "建议将 Pod/Target 最低版本升级至 #{min} 及以上")
+        elsif line.match?(/bitcode is no longer supported/i)
+          add_item('ios', 'ios_bitcode', '项目或三方库仍包含已废弃的 Bitcode 配置', '请在 Build Settings 中关闭 ENABLE_BITCODE 或升级相关 SDK')
+        end
+
+        # Android rules
+        if line =~ /Your project's Gradle version \(([^)]+)\) is lower than Flutter's minimum supported version of (\d+(?:\.\d+)+)/i
+          cur = Regexp.last_match(1)
+          min = Regexp.last_match(2)
+          add_item('android', "android_gradle_min:#{cur}:#{min}", "项目 Gradle 版本 (#{cur}) 低于 Flutter 最低要求 (#{min})", "升级 android/gradle/wrapper/gradle-wrapper.properties 至 #{min}+，或临时加 --flutter-arg --android-skip-build-dependency-validation")
+        elsif line.match?(/Starting AGP 9\+, only the new DSL interface will be read/i)
+          add_item('android', 'android_agp9_dsl', 'AGP 9+ 仅支持新 DSL 接口，当前 build.gradle 存在兼容风险', '升级 Flutter/Gradle 插件或按官方提示配置 android.newDsl')
+        elsif line.match?(/Deprecated Gradle features were used in this build/i)
+          add_item('android', 'android_gradle_deprecated', '构建使用了已废弃的 Gradle 特性（未来大版本将不兼容）', '可运行 ./gradlew --warning-mode all 查看具体废弃项')
+        elsif line =~ /source value (\d+) is obsolete and will be removed in a future release/i
+          ver = Regexp.last_match(1)
+          add_item('android', "android_java_obsolete:#{ver}", "Android/Java 编译源版本 (Java #{ver}) 已过时", '建议将 compileOptions / jvmTarget 升级至 Java 17')
+        elsif line.match?(/16\s*KB page size/i)
+          add_item('android', 'android_16kb_page', '检测到 Android 16 KB 页面大小兼容性提示', '请检查 NDK 与原生 .so 依赖是否已适配 16 KB page size（Google Play 要求）')
+        end
+      rescue StandardError
+        nil
+      end
+
+      def add_item(platform, code, title, hint = nil)
+        key = "#{platform}:#{code}"
+        return if @seen[key]
+
+        @seen[key] = true
+        @items << { 'platform' => platform, 'code' => code, 'title' => title, 'hint' => hint }
+      end
     end
   end
 
