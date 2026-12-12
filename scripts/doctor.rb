@@ -5,6 +5,7 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'time'
+require_relative 'lib/xship_common'
 
 # Environment health checker for iOS, Android, Flutter, Pgyer, and notification tooling.
 class XshipDoctor
@@ -76,16 +77,13 @@ class XshipDoctor
   def check_xcode
     items = []
     apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
-    apps = Dir.glob(File.join(apps_dir, 'Xcode*.app'))
-              .select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }
-              .sort
-
-    active = capture_line('xcode-select', '-p')
+    apps = XshipCommon::Xcode.installed_apps
+    active = XshipCommon::Xcode.active_developer_dir
     if apps.empty?
       items << entry('Xcode', macos? ? 'fail' : 'info', macos? ? "No Xcode*.app found in #{apps_dir}" : 'Non-macOS environment (iOS builds require macOS)')
     else
       labels = apps.map do |app|
-        ver = xcode_version(app)
+        ver = XshipCommon::Xcode.short_version(app)
         dev = File.join(app, 'Contents', 'Developer')
         tag = (dev == active) ? ' [default]' : ''
         ver ? "#{File.basename(app)} (#{ver})#{tag}" : "#{File.basename(app)}#{tag}"
@@ -271,17 +269,23 @@ class XshipDoctor
     return nil unless status.success?
 
     text = stdout.strip.empty? ? stderr : stdout
-    first = text.lines.map(&:strip).find { |l| !l.empty? }
-    first ? first[0, 80] : nil
+    self.class.extract_version_line(text)
   rescue StandardError
     nil
   end
 
-  def xcode_version(app_path)
-    plist = File.join(app_path, 'Contents', 'Info.plist')
-    return nil unless File.file?(plist)
+  def self.extract_version_line(text)
+    candidates = text.to_s.lines.map(&:strip).reject do |line|
+      line.empty? ||
+        line.match?(/[┌┐└┘│─═╔╗╚╝╭╮╰╯]/) ||
+        line.match?(/\A[-=*_~+\s]+\z/) ||
+        line.match?(/\Afastlane installation at path:/i) ||
+        line.match?(/\AWelcome to\b/i)
+    end
+    return nil if candidates.empty?
 
-    capture_line('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', plist)
+    preferred = candidates.find { |line| line.match?(/\d+\.\d+/) } || candidates.first
+    preferred[0, 80]
   end
 
   def parse_profile_dates(path)

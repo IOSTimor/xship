@@ -2,9 +2,12 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'json'
 require 'optparse'
 require 'shellwords'
+require 'tmpdir'
 require 'yaml'
+require_relative 'lib/xship_common'
 
 # Preset-driven delivery runner using project-level `.xship.yml`.
 class XshipShipper
@@ -269,36 +272,46 @@ class XshipShipper
     end
 
     # 3. Build (defer Pgyer upload until after host guards pass when host guards are configured)
+    ship_started = XshipCommon::Timing.now
     defer_upload = has_host_guards && wants_pgyer
     output_dir = preset['output_dir'] ? File.expand_path(preset['output_dir'].to_s, @root) : nil
     started_at = Time.now
+    result_json_path = nil
+    if has_host_guards && !@options[:dry_run]
+      result_json_path = File.join(Dir.tmpdir, "xship_ship_result_#{Process.pid}_#{Time.now.to_i}.json")
+    end
 
-    builder_cmd = build_command(type, preset, include_pgyer: wants_pgyer && !defer_upload)
-    run_step!("build (#{type})", builder_cmd)
+    begin
+      builder_cmd = build_command(
+        type,
+        preset,
+        include_pgyer: wants_pgyer && !defer_upload,
+        result_json_path: result_json_path
+      )
+      run_step!("build (#{type})", builder_cmd)
 
-    # 4. Host guards + deferred upload
-    if has_host_guards
-      if @options[:dry_run]
-        puts "Dry run: would inspect built package(s) with forbid_hosts=#{forbid_hosts} expect_hosts=#{expect_hosts}"
-        puts 'Dry run: would upload to Pgyer only after host guards pass' if defer_upload
-      else
-        artifacts = locate_recent_artifacts(type, preset, output_dir, started_at)
-        raise Error, 'Build succeeded, but no exported .ipa/.apk artifact was found for host guard inspection.' if artifacts.empty?
+      # 4. Host guards + deferred upload
+      if has_host_guards
+        if @options[:dry_run]
+          puts "Dry run: would inspect built package(s) with forbid_hosts=#{forbid_hosts} expect_hosts=#{expect_hosts}"
+          puts 'Dry run: would upload to Pgyer only after host guards pass' if defer_upload
+        else
+          artifacts = read_result_artifacts(result_json_path)
+          artifacts = locate_recent_artifacts(type, preset, output_dir, started_at) if artifacts.empty?
+          raise Error, 'Build succeeded, but no exported .ipa/.apk artifact was found for host guard inspection.' if artifacts.empty?
 
-        artifacts.each do |pkg|
-          inspect_cmd = ['ruby', File.join(__dir__, 'inspect_ipa.rb'), pkg]
-          forbid_hosts.each { |h| inspect_cmd += ['--forbid-host', h] }
-          expect_hosts.each { |h| inspect_cmd += ['--expect-host', h] }
-          run_step!("inspect guard (#{File.basename(pkg)})", inspect_cmd)
-        end
-
-        if defer_upload
           artifacts.each do |pkg|
-            upload_cmd = build_deferred_pgyer_command(pkg, preset)
-            run_step!("pgyer upload (#{File.basename(pkg)})", upload_cmd)
+            inspect_cmd = ['ruby', File.join(__dir__, 'inspect_ipa.rb'), pkg]
+            forbid_hosts.each { |h| inspect_cmd += ['--forbid-host', h] }
+            expect_hosts.each { |h| inspect_cmd += ['--expect-host', h] }
+            run_step!("inspect guard (#{File.basename(pkg)})", inspect_cmd)
           end
+
+          run_deferred_pgyer_uploads(artifacts, preset) if defer_upload
         end
       end
+    ensure
+      FileUtils.rm_f(result_json_path) if result_json_path
     end
 
     # 5. Optional post_build hook
@@ -309,9 +322,13 @@ class XshipShipper
         run_shell_hook!('post_build', preset['post_build'].to_s)
       end
     end
+
+    unless @options[:dry_run]
+      puts "Ship '#{@preset_name}' completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - ship_started)}."
+    end
   end
 
-  def build_command(type, preset, include_pgyer:)
+  def build_command(type, preset, include_pgyer:, result_json_path: nil)
     script =
       case type
       when 'ios' then File.join(__dir__, 'build_local.rb')
@@ -379,24 +396,77 @@ class XshipShipper
       cmd << '--no-notify' if @options[:no_notify] || preset['notify'] == false
     end
 
+    cmd += ['--result-json', result_json_path] if result_json_path
     cmd << '--non-interactive' if @options[:non_interactive]
     cmd << '--dry-run' if @options[:dry_run]
     cmd
   end
 
-  def build_deferred_pgyer_command(pkg_path, preset)
-    cmd = ['ruby', File.join(__dir__, 'upload_pgyer.rb'), pkg_path, '--project-dir', @root]
-    desc = @options[:pgyer_desc] || preset['pgyer_desc']
-    cmd += ['--desc', desc.to_s] if desc
-    cmd += ['--install-type', preset['pgyer_install_type'].to_s] if preset['pgyer_install_type']
-    cmd += ['--password', preset['pgyer_password'].to_s] if preset['pgyer_password']
-    cmd += ['--channel', preset['pgyer_channel'].to_s] if preset['pgyer_channel']
-    cmd << '--no-wait' if preset['pgyer_wait'] == false
-    Array(preset['notify']).each { |u| cmd += ['--notify', u.to_s] if u.is_a?(String) }
-    Array(preset['bark']).each { |u| cmd += ['--bark', u.to_s] }
-    cmd << '--no-notify' if @options[:no_notify] || preset['notify'] == false
-    cmd << '--non-interactive' if @options[:non_interactive]
-    cmd
+  def read_result_artifacts(path)
+    return [] unless path && File.file?(path)
+
+    data = JSON.parse(File.read(path, encoding: 'UTF-8'))
+    Array(data['artifacts'])
+      .map { |item| item.is_a?(Hash) ? item['path'] : item }
+      .compact
+      .select { |p| File.file?(p.to_s) && %w[.ipa .apk].include?(File.extname(p.to_s).downcase) }
+  rescue StandardError
+    []
+  end
+
+  def run_deferred_pgyer_uploads(artifacts, preset)
+    require File.join(__dir__, 'upload_pgyer.rb')
+    interactive = !@options[:non_interactive]
+    validated = PgyerUploader.validate_options!(
+      project_dir: @root,
+      install_type: preset['pgyer_install_type'],
+      password: preset['pgyer_password'],
+      interactive: interactive
+    )
+
+    notify_enabled = !(@options[:no_notify] || preset['notify'] == false)
+    cli_notify = Array(preset['notify']).select { |u| u.is_a?(String) }
+    cli_bark = Array(preset['bark']).map(&:to_s)
+    notify_targets, feishu_secret = PgyerUploader.resolve_notification_options(
+      cli_notify: cli_notify,
+      cli_bark: cli_bark,
+      notify_enabled: notify_enabled,
+      project_dir: @root,
+      package_path: artifacts.first,
+      interactive: interactive
+    )
+
+    raw_desc = @options[:pgyer_desc] || preset['pgyer_desc']
+    resolved_desc =
+      if PgyerUploader.present?(raw_desc)
+        PgyerUploader.resolve_description(
+          raw_desc.to_s,
+          project_dir: @root,
+          platform: artifacts.length > 1 ? nil : PgyerUploader.detect_build_type(artifacts.first),
+          interactive: interactive
+        )
+      end
+
+    results = []
+    artifacts.each do |pkg|
+      args = [pkg, '--project-dir', @root, '--api-key', validated[:api_key], '--no-notify']
+      args += ['--desc', resolved_desc.to_s] if PgyerUploader.present?(resolved_desc)
+      args += ['--install-type', preset['pgyer_install_type'].to_s] if preset['pgyer_install_type']
+      args += ['--password', preset['pgyer_password'].to_s] if preset['pgyer_password']
+      args += ['--channel', preset['pgyer_channel'].to_s] if preset['pgyer_channel']
+      args << '--no-wait' if preset['pgyer_wait'] == false
+      args << '--non-interactive' if @options[:non_interactive]
+
+      uploader = PgyerUploader.new(args)
+      results << uploader.last_result if uploader.last_result
+    end
+
+    return if notify_targets.empty? || results.empty?
+
+    require File.join(__dir__, 'notify.rb')
+    XshipNotifier.send_combined(targets: notify_targets, items: results, feishu_secret: feishu_secret)
+  rescue PgyerUploader::Error => e
+    raise Error, e.message
   end
 
   def locate_recent_artifacts(type, preset, explicit_output_dir, started_at)

@@ -4,6 +4,7 @@
 require 'fileutils'
 require 'optparse'
 require 'shellwords'
+require_relative 'lib/xship_common'
 
 # Standalone native Android Gradle APK/AAB builder with optional inspect, Pgyer upload, and notify.
 class AndroidGradleBuilder
@@ -28,6 +29,7 @@ class AndroidGradleBuilder
       bark: [],
       feishu_secret: nil,
       notify_enabled: true,
+      result_json: nil,
       dry_run: false
     }
 
@@ -55,6 +57,7 @@ class AndroidGradleBuilder
       options.on('--bark URL_OR_KEY', 'Send Bark iOS push notification after upload (repeatable)') { |v| @options[:bark] << v }
       options.on('--feishu-secret SECRET', 'Feishu custom bot signing secret') { |v| @options[:feishu_secret] = v }
       options.on('--no-notify', 'Disable automatic notifications after upload') { @options[:notify_enabled] = false }
+      options.on('--result-json PATH', 'Write exported artifact metadata as JSON') { |v| @options[:result_json] = v }
       options.on('--dry-run', 'Validate project and print Gradle command without building') { @options[:dry_run] = true }
       options.on('-h', '--help', 'Show help') { puts options; return }
       options.separator ''
@@ -151,6 +154,7 @@ class AndroidGradleBuilder
       return
     end
 
+    started_at = XshipCommon::Timing.now
     ok = system(*command, chdir: @root)
     unless ok
       code = $? ? $?.exitstatus : 1
@@ -158,6 +162,7 @@ class AndroidGradleBuilder
     end
 
     export_artifact!
+    puts "Build completed in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)}"
   end
 
   def export_artifact!
@@ -173,6 +178,7 @@ class AndroidGradleBuilder
       destination = File.join(@output_dir, File.basename(source))
       FileUtils.cp(source, destination) unless File.expand_path(source) == File.expand_path(destination)
       puts "AAB exported: #{destination}"
+      XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination }])
       return
     end
 
@@ -188,11 +194,18 @@ class AndroidGradleBuilder
     puts "APK exported: #{destination}"
     mapping_path = archive_android_mapping(mod_dir)
     puts "Mapping archived: #{mapping_path}" if mapping_path
+    XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'android', path: destination, symbols_path: mapping_path }.compact])
     run_apk_inspect(destination) if @options[:inspect]
     if @options[:pgyer]
       upload_to_pgyer!(destination)
     else
-      record_local_history(destination, 'android', symbols_path: mapping_path)
+      XshipCommon::HistoryBridge.record_local(
+        scripts_dir: __dir__,
+        project: @root,
+        platform: 'android',
+        package_path: destination,
+        symbols_path: mapping_path
+      )
     end
   end
 
@@ -206,31 +219,6 @@ class AndroidGradleBuilder
     target = File.join(symbols_dir, 'mapping.txt')
     FileUtils.cp(source, target)
     target
-  rescue StandardError
-    nil
-  end
-
-  def record_local_history(pkg_path, platform, symbols_path: nil)
-    history_path = File.join(__dir__, 'history.rb')
-    return unless File.file?(history_path)
-
-    require history_path
-    git_ctx = nil
-    changelog_path = File.join(__dir__, 'changelog.rb')
-    if File.file?(changelog_path)
-      require changelog_path
-      git_ctx = XshipChangelog.git_context(@root)
-    end
-    XshipHistory.record(
-      project: @root,
-      platform: platform,
-      package_path: pkg_path,
-      symbols_path: symbols_path,
-      size_mb: (File.size(pkg_path).to_f / (1024 * 1024)).round(2),
-      app_name: File.basename(pkg_path, File.extname(pkg_path)),
-      branch: git_ctx ? git_ctx[:branch] : nil,
-      commit: git_ctx ? git_ctx[:commit] : nil
-    )
   rescue StandardError
     nil
   end

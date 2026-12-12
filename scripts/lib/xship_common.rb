@@ -1,0 +1,254 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+require 'open3'
+require 'socket'
+require 'timeout'
+
+# Shared core utilities for xship scripts (zero external gem dependencies).
+module XshipCommon
+  module Dotenv
+    module_function
+
+    def present?(value)
+      !value.nil? && !value.to_s.strip.empty?
+    end
+
+    def candidate_env_files(project_dir: nil, package_path: nil)
+      paths = []
+      paths << File.join(File.expand_path(project_dir), 'fastlane', '.env') if present?(project_dir)
+      paths << File.join(Dir.pwd, 'fastlane', '.env')
+      if present?(package_path)
+        dir = File.dirname(File.expand_path(package_path))
+        4.times do
+          paths << File.join(dir, 'fastlane', '.env')
+          parent = File.dirname(dir)
+          break if parent == dir
+
+          dir = parent
+        end
+      end
+      paths.uniq
+    end
+
+    def read_value(path, key)
+      File.foreach(path, encoding: 'UTF-8') do |raw_line|
+        line = raw_line.strip
+        next if line.empty? || line.start_with?('#')
+
+        line = line.sub(/\Aexport\s+/, '')
+        name, value = line.split('=', 2)
+        next unless name && name.strip == key
+
+        cleaned = value.to_s.strip
+        if (cleaned.start_with?('"') && cleaned.end_with?('"')) ||
+           (cleaned.start_with?("'") && cleaned.end_with?("'"))
+          cleaned = cleaned[1..-2]
+        else
+          cleaned = cleaned.sub(/\s+#.*\z/, '').strip
+        end
+        return cleaned unless cleaned.empty?
+      end
+      nil
+    rescue StandardError
+      nil
+    end
+
+    def lookup(key, project_dir: nil, package_path: nil)
+      return ENV[key].strip if present?(ENV[key])
+
+      candidate_env_files(project_dir: project_dir, package_path: package_path).each do |env_file|
+        next unless File.file?(env_file)
+
+        val = read_value(env_file, key)
+        return val if present?(val)
+      end
+      nil
+    end
+  end
+
+  module Xcode
+    module_function
+
+    def installed_apps
+      apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
+      Dir.glob(File.join(apps_dir, 'Xcode*.app'))
+         .select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }
+         .sort
+    end
+
+    def short_version(app_path)
+      plist = File.join(app_path, 'Contents', 'Info.plist')
+      return nil unless File.file?(plist)
+
+      stdout, status = Open3.capture2('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', plist)
+      return nil unless status.success?
+
+      ver = stdout.strip
+      ver.empty? ? nil : ver
+    rescue StandardError
+      nil
+    end
+
+    def active_developer_dir
+      stdout, status = Open3.capture2('xcode-select', '-p')
+      status.success? ? stdout.strip : nil
+    rescue StandardError
+      nil
+    end
+
+    def resolve_developer_dir(selector, error_class:)
+      raise error_class, 'Empty value for --xcode' if selector.to_s.strip.empty?
+
+      if selector.include?(File::SEPARATOR) || selector.end_with?('.app')
+        expanded = File.expand_path(selector)
+        candidate = File.directory?(File.join(expanded, 'Contents', 'Developer')) ? File.join(expanded, 'Contents', 'Developer') : expanded
+        raise error_class, "Xcode developer directory not found: #{selector}" unless File.directory?(candidate) && File.basename(candidate) == 'Developer'
+
+        return candidate
+      end
+
+      apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
+      apps = installed_apps
+      token = selector.strip.downcase
+      exact = apps.select do |app|
+        base = File.basename(app, '.app').downcase
+        base == token || %W[xcode-#{token} xcode_#{token} xcode\ #{token} xcode#{token}].include?(base)
+      end
+      matches = exact.empty? ? apps.select { |app| File.basename(app, '.app').downcase.match?(/\Axcode[-_ ]?#{Regexp.escape(token)}(?:\.|\z)/) } : exact
+      if matches.empty?
+        available = apps.empty? ? 'none' : apps.map { |app| File.basename(app) }.join(', ')
+        raise error_class, "No Xcode matching '#{selector}' found in #{apps_dir} (available: #{available})"
+      end
+      if matches.length > 1
+        raise error_class, "Multiple Xcode versions match '#{selector}': #{matches.map { |app| File.basename(app) }.join(', ')}. Specify a more exact version."
+      end
+
+      File.join(matches.first, 'Contents', 'Developer')
+    end
+
+    def resolve_or_prompt(explicit_selector:, interactive:, error_class:)
+      return resolve_developer_dir(explicit_selector, error_class: error_class) if explicit_selector
+      return nil if ENV['DEVELOPER_DIR'] && !ENV['DEVELOPER_DIR'].strip.empty?
+
+      apps = installed_apps
+      return nil if apps.length <= 1
+      return nil unless interactive && !ENV['CI']
+
+      interactive_io = ($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_XCODE_PROMPT'] == '1'
+      return nil unless interactive_io
+
+      current = active_developer_dir
+      default_index = apps.index { |app| File.join(app, 'Contents', 'Developer') == current } || 0
+
+      lines = apps.each_with_index.map do |app, index|
+        version = short_version(app)
+        label = version ? "#{File.basename(app)} (#{version})" : File.basename(app)
+        tag = (index == default_index) ? ' [default]' : ''
+        "  #{index + 1}. #{label}#{tag}"
+      end
+
+      $stdout.puts "Multiple Xcode versions found:\n#{lines.join("\n")}"
+      loop do
+        $stdout.print "Select Xcode [1-#{apps.length}, Enter for #{default_index + 1}]: "
+        $stdout.flush
+        input = $stdin.gets
+        return File.join(apps[default_index], 'Contents', 'Developer') if input.nil? || input.strip.empty?
+
+        index = Integer(input.strip, 10) rescue nil
+        return File.join(apps[index - 1], 'Contents', 'Developer') if index && index.between?(1, apps.length)
+
+        $stdout.puts "Enter a number from 1 to #{apps.length}, or press Enter for default."
+      end
+    end
+  end
+
+  module Timing
+    module_function
+
+    def now
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    end
+
+    def format_duration(seconds)
+      secs = [seconds.to_f, 0.0].max
+      return format('%.1fs', secs) if secs < 59.95
+
+      total = secs.round
+      mins = total / 60
+      rem = total % 60
+      "#{mins}m #{rem}s"
+    end
+  end
+
+  module Retry
+    module_function
+
+    TRANSIENT_ERRORS = [
+      SocketError,
+      SystemCallError,
+      Timeout::Error,
+      EOFError
+    ].freeze
+
+    def with_retry(attempts: 3, base_delay: 1.0, label: nil)
+      tries = 0
+      begin
+        tries += 1
+        yield tries
+      rescue StandardError => e
+        ssl_error = defined?(OpenSSL::SSL::SSLError) && e.is_a?(OpenSSL::SSL::SSLError)
+        transient = ssl_error || TRANSIENT_ERRORS.any? { |klass| e.is_a?(klass) }
+        raise unless transient && tries < attempts
+
+        delay = base_delay * tries
+        warn "Warning: #{label || 'Network request'} failed (#{e.message}); retrying (#{tries}/#{attempts - 1})..."
+        sleep(delay)
+        retry
+      end
+    end
+  end
+
+  module Artifacts
+    module_function
+
+    def write_result_json(path, items)
+      return unless path && !path.to_s.strip.empty?
+
+      File.write(File.expand_path(path), JSON.pretty_generate(artifacts: items), encoding: 'UTF-8')
+    end
+  end
+
+  module HistoryBridge
+    module_function
+
+    def record_local(scripts_dir:, project:, platform:, package_path:, symbols_path: nil, app_name: nil, version: nil, build_version: nil)
+      history_path = File.join(scripts_dir, 'history.rb')
+      return unless File.file?(history_path)
+
+      require history_path
+      git_ctx = nil
+      changelog_path = File.join(scripts_dir, 'changelog.rb')
+      if File.file?(changelog_path)
+        require changelog_path
+        git_ctx = XshipChangelog.git_context(project)
+      end
+
+      XshipHistory.record(
+        project: project,
+        platform: platform,
+        package_path: package_path,
+        symbols_path: symbols_path,
+        size_mb: (File.size(package_path).to_f / (1024 * 1024)).round(2),
+        app_name: app_name || File.basename(package_path, File.extname(package_path)),
+        version: version,
+        build_version: build_version,
+        branch: git_ctx ? git_ctx[:branch] : nil,
+        commit: git_ctx ? git_ctx[:commit] : nil
+      )
+    rescue StandardError
+      nil
+    end
+  end
+end

@@ -71,6 +71,22 @@ class DoctorTests(unittest.TestCase):
         )
         self.assertNotEqual(strict.returncode, 0)
 
+    def test_doctor_extracts_clean_version_lines_from_noisy_tool_output(self):
+        script = (
+            f"require {json.dumps(str(REPO / 'scripts/doctor.rb'))}; "
+            "flutter_out = \"┌──────────────────────────┐\\n│ A new version of Flutter │\\n└──────────────────────────┘\\nFlutter 3.24.5 • channel stable\\n\"; "
+            "fastlane_out = \"fastlane installation at path:\\n/opt/homebrew/bin/fastlane\\n-----------------------------\\nfastlane 2.225.0\\n\"; "
+            "puts JSON.generate(flutter: XshipDoctor.extract_version_line(flutter_out), fastlane: XshipDoctor.extract_version_line(fastlane_out))"
+        )
+        res = subprocess.run(
+            ['ruby', '-e', script],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        parsed = json.loads(res.stdout)
+        self.assertEqual(parsed['flutter'], 'Flutter 3.24.5 • channel stable')
+        self.assertEqual(parsed['fastlane'], 'fastlane 2.225.0')
+
 
 if __name__ == '__main__':
     unittest.main()

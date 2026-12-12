@@ -6,6 +6,7 @@ require 'json'
 require 'net/http'
 require 'openssl'
 require 'uri'
+require_relative 'lib/xship_common'
 
 # Notification helper supporting Feishu (飞书) custom bot webhooks and Bark iOS push.
 class XshipNotifier
@@ -14,7 +15,7 @@ class XshipNotifier
   ENV_TARGET_KEYS = %w[XSHIP_NOTIFY_URL XSHIP_FEISHU_WEBHOOK XSHIP_WECOM_WEBHOOK XSHIP_DINGTALK_WEBHOOK XSHIP_BARK_URL].freeze
 
   def self.present?(value)
-    !value.nil? && !value.to_s.strip.empty?
+    XshipCommon::Dotenv.present?(value)
   end
 
   def self.mask_url(raw_url)
@@ -114,55 +115,15 @@ class XshipNotifier
   end
 
   def self.candidate_env_files(project_dir: nil, package_path: nil)
-    paths = []
-    paths << File.join(File.expand_path(project_dir), 'fastlane', '.env') if present?(project_dir)
-    paths << File.join(Dir.pwd, 'fastlane', '.env')
-    if present?(package_path)
-      dir = File.dirname(File.expand_path(package_path))
-      4.times do
-        paths << File.join(dir, 'fastlane', '.env')
-        parent = File.dirname(dir)
-        break if parent == dir
-
-        dir = parent
-      end
-    end
-    paths.uniq
+    XshipCommon::Dotenv.candidate_env_files(project_dir: project_dir, package_path: package_path)
   end
 
   def self.read_dotenv_value(path, key)
-    File.foreach(path, encoding: 'UTF-8') do |raw_line|
-      line = raw_line.strip
-      next if line.empty? || line.start_with?('#')
-
-      line = line.sub(/\Aexport\s+/, '')
-      name, value = line.split('=', 2)
-      next unless name && name.strip == key
-
-      cleaned = value.to_s.strip
-      if (cleaned.start_with?('"') && cleaned.end_with?('"')) ||
-         (cleaned.start_with?("'") && cleaned.end_with?("'"))
-        cleaned = cleaned[1..-2]
-      else
-        cleaned = cleaned.sub(/\s+#.*\z/, '').strip
-      end
-      return cleaned unless cleaned.empty?
-    end
-    nil
-  rescue StandardError
-    nil
+    XshipCommon::Dotenv.read_value(path, key)
   end
 
   def self.lookup_env_or_dotenv(key, project_dir: nil, package_path: nil)
-    return ENV[key].strip if present?(ENV[key])
-
-    candidate_env_files(project_dir: project_dir, package_path: package_path).each do |env_file|
-      next unless File.file?(env_file)
-
-      value = read_dotenv_value(env_file, key)
-      return value if present?(value)
-    end
-    nil
+    XshipCommon::Dotenv.lookup(key, project_dir: project_dir, package_path: package_path)
   end
 
   def self.resolve_targets(cli_notify: [], cli_bark: [], project_dir: nil, package_path: nil)
@@ -496,11 +457,13 @@ class XshipNotifier
     request['Content-Type'] = 'application/json; charset=utf-8'
     request.body = JSON.generate(payload)
 
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = (uri.scheme == 'https')
-    http.open_timeout = 5
-    http.read_timeout = 8
-    response = http.request(request)
+    response = XshipCommon::Retry.with_retry(attempts: 2, base_delay: 0.5, label: "Notification (#{target[:channel]})") do
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = (uri.scheme == 'https')
+      http.open_timeout = 5
+      http.read_timeout = 8
+      http.request(request)
+    end
     code = response.code.to_i
 
     unless code.between?(200, 299)

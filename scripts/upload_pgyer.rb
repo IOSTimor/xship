@@ -6,6 +6,7 @@ require 'net/http'
 require 'optparse'
 require 'securerandom'
 require 'uri'
+require_relative 'lib/xship_common'
 
 # Standalone Pgyer (蒲公英) API v2 IPA uploader with streaming progress.
 class PgyerUploader
@@ -308,47 +309,11 @@ class PgyerUploader
   end
 
   def self.candidate_env_files(project_dir: nil, ipa_path: nil)
-    paths = []
-    if present?(project_dir)
-      paths << File.join(File.expand_path(project_dir), 'fastlane', '.env')
-    end
-    paths << File.join(Dir.pwd, 'fastlane', '.env')
-
-    if present?(ipa_path)
-      dir = File.dirname(File.expand_path(ipa_path))
-      4.times do
-        paths << File.join(dir, 'fastlane', '.env')
-        parent = File.dirname(dir)
-        break if parent == dir
-
-        dir = parent
-      end
-    end
-
-    paths.uniq
+    XshipCommon::Dotenv.candidate_env_files(project_dir: project_dir, package_path: ipa_path)
   end
 
   def self.read_dotenv_value(path, key)
-    File.foreach(path, encoding: 'UTF-8') do |raw_line|
-      line = raw_line.strip
-      next if line.empty? || line.start_with?('#')
-
-      line = line.sub(/\Aexport\s+/, '')
-      name, value = line.split('=', 2)
-      next unless name && name.strip == key
-
-      cleaned = value.to_s.strip
-      if (cleaned.start_with?('"') && cleaned.end_with?('"')) ||
-         (cleaned.start_with?("'") && cleaned.end_with?("'"))
-        cleaned = cleaned[1..-2]
-      else
-        cleaned = cleaned.sub(/\s+#.*\z/, '').strip
-      end
-      return cleaned unless cleaned.empty?
-    end
-    nil
-  rescue StandardError
-    nil
+    XshipCommon::Dotenv.read_value(path, key)
   end
 
   def self.normalize_install_type(value)
@@ -381,7 +346,7 @@ class PgyerUploader
   end
 
   def self.present?(value)
-    !value.nil? && !value.to_s.strip.empty?
+    XshipCommon::Dotenv.present?(value)
   end
 
   def self.validate_options!(api_key: nil, project_dir: nil, ipa_path: nil, install_type: nil, password: nil, interactive: true)
@@ -571,6 +536,7 @@ class PgyerUploader
       return
     end
 
+    upload_started = XshipCommon::Timing.now
     puts '[1/3] Requesting Pgyer upload token...'
     token_data = request_cos_token(
       api_key: api_key,
@@ -591,7 +557,7 @@ class PgyerUploader
     upload_to_cos(endpoint: endpoint, params: params, file_name: file_name, file_size: file_size)
 
     unless @options[:wait] && self.class.present?(build_key)
-      puts 'Upload finished. Skipped waiting for Pgyer build processing.'
+      puts "Upload finished in #{XshipCommon::Timing.format_duration(XshipCommon::Timing.now - upload_started)}. Skipped waiting for Pgyer build processing."
       puts "Build Key: #{build_key}" if self.class.present?(build_key)
       fallback_url = self.class.present?(build_key) ? "https://www.pgyer.com/#{build_key}" : nil
       fallback_name = File.basename(@ipa_path, File.extname(@ipa_path))
@@ -616,7 +582,7 @@ class PgyerUploader
     end
 
     info = poll_build_info(api_key: api_key, build_key: build_key)
-    result = print_result(info, build_key)
+    result = print_result(info, build_key, elapsed: XshipCommon::Timing.now - upload_started)
     record_history(
       app_name: result[:app_name],
       version: result[:version],
@@ -733,7 +699,7 @@ class PgyerUploader
 
     request = Net::HTTP::Post.new(uri)
     request.set_form_data(form)
-    response = perform_http(uri, request, open_timeout: 30, read_timeout: 60)
+    response = perform_http(uri, request, open_timeout: 30, read_timeout: 60, retry_label: 'Pgyer getCOSToken')
     payload = parse_json_response(response, 'getCOSToken')
     ensure_pgyer_success!(payload, 'getCOSToken')
     payload['data'] || {}
@@ -780,7 +746,7 @@ class PgyerUploader
       uri = build_uri('/apiv2/app/buildInfo')
       uri.query = URI.encode_www_form('_api_key' => api_key, 'buildKey' => build_key)
       request = Net::HTTP::Get.new(uri)
-      response = perform_http(uri, request, open_timeout: 30, read_timeout: 60)
+      response = perform_http(uri, request, open_timeout: 30, read_timeout: 60, retry_label: 'Pgyer buildInfo')
       payload = parse_json_response(response, 'buildInfo')
       code = payload['code'].to_i
 
@@ -800,7 +766,7 @@ class PgyerUploader
     end
   end
 
-  def print_result(info, fallback_build_key)
+  def print_result(info, fallback_build_key, elapsed: nil)
     name = info['buildName']
     version = info['buildVersion']
     build_version = info['buildBuildVersion'] || info['buildVersionNo']
@@ -823,6 +789,7 @@ class PgyerUploader
     end
     puts "Download URL: #{download_url}" if self.class.present?(download_url)
     puts "QR Code: #{qr_url}" if self.class.present?(qr_url)
+    puts "Elapsed: #{XshipCommon::Timing.format_duration(elapsed)}" if elapsed
 
     {
       app_name: name,
@@ -849,13 +816,21 @@ class PgyerUploader
     raise Error, "Invalid URL for #{label}: #{raw}"
   end
 
-  def perform_http(uri, request, open_timeout:, read_timeout:)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = (uri.scheme == 'https')
-    http.open_timeout = open_timeout
-    http.read_timeout = read_timeout
-    http.request(request)
-  rescue SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError => e
+  def perform_http(uri, request, open_timeout:, read_timeout:, retry_label: nil)
+    execute = lambda do
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = (uri.scheme == 'https')
+      http.open_timeout = open_timeout
+      http.read_timeout = read_timeout
+      http.request(request)
+    end
+
+    if retry_label
+      XshipCommon::Retry.with_retry(attempts: 3, base_delay: 1.0, label: retry_label) { execute.call }
+    else
+      execute.call
+    end
+  rescue SocketError, SystemCallError, Timeout::Error, EOFError, OpenSSL::SSL::SSLError => e
     raise Error, "Network error while contacting #{uri.host}: #{e.message}"
   end
 

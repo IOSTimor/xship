@@ -128,6 +128,255 @@ class ShipBumpCiTests(unittest.TestCase):
         self.assertIn('PGYER_API_KEY', az.stdout)
         self.assertFalse((proj / 'azure-pipelines.xship.yml').exists())
 
+    def test_ship_uses_result_json_and_blocks_on_forbidden_host(self):
+        import zipfile
+
+        android_dir = self.root / 'ship_android_guard'
+        (android_dir / 'app' / 'build' / 'outputs' / 'apk' / 'release').mkdir(parents=True)
+        gradlew = android_dir / 'gradlew'
+        apk_path = android_dir / 'app' / 'build' / 'outputs' / 'apk' / 'release' / 'app-release.apk'
+
+        # Create a fake gradlew that writes a valid zip APK containing a forbidden host string
+        gradlew.write_text(
+            '#!/usr/bin/env python3\n'
+            'import zipfile\n'
+            f'with zipfile.ZipFile({str(apk_path)!r}, "w") as zf:\n'
+            '    zf.writestr("AndroidManifest.xml", b"manifest")\n'
+            '    zf.writestr("classes.dex", b"https://dev.acme-corp.io/api/v1")\n',
+            encoding='utf-8',
+        )
+        gradlew.chmod(0o755)
+        (android_dir / '.xship.yml').write_text(
+            'presets:\n'
+            '  uat:\n'
+            '    type: android\n'
+            '    format: apk\n'
+            '    variant: Release\n'
+            '    inspect: false\n'
+            '    forbid_hosts:\n'
+            '      - dev.acme-corp.io\n'
+            '    pgyer: true\n',
+            encoding='utf-8',
+        )
+
+        env = {'XSHIP_HISTORY_FILE': str(self.root / 'history.jsonl')}
+        res = self.run_xship('ship', 'uat', str(android_dir), '--non-interactive', env=env)
+        self.assertNotEqual(res.returncode, 0)
+        combined = res.stdout + res.stderr
+        self.assertIn('dev.acme-corp.io', combined)
+        self.assertIn("Step 'inspect guard", combined)
+        # Should abort before ever checking Pgyer API key
+        self.assertNotIn('Pgyer API key not found', combined)
+
+    def test_common_retry_recovers_from_transient_error(self):
+        script = (
+            f"require {json.dumps(str(REPO / 'scripts/lib/xship_common.rb'))}; "
+            "calls = 0; "
+            "val = XshipCommon::Retry.with_retry(attempts: 3, base_delay: 0.01, label: 'test') do |attempt| "
+            "  calls = attempt; "
+            "  raise Errno::ECONNRESET, 'reset' if attempt < 2; "
+            "  'recovered' "
+            "end; "
+            "puts \"#{calls}:#{val}\""
+        )
+        res = subprocess.run(
+            ['ruby', '-e', script],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.strip(), '2:recovered')
+        self.assertIn('retrying (1/2)', res.stderr)
+
+    def test_common_timing_format_duration_boundaries(self):
+        script = (
+            f"require {json.dumps(str(REPO / 'scripts/lib/xship_common.rb'))}; "
+            "puts JSON.generate(["
+            "XshipCommon::Timing.format_duration(12.34), "
+            "XshipCommon::Timing.format_duration(59.96), "
+            "XshipCommon::Timing.format_duration(119.8)"
+            "])"
+        )
+        res = subprocess.run(
+            ['ruby', '-e', script],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), ['12.3s', '1m 0s', '2m 0s'])
+
+    def test_ship_dual_platform_deferred_upload_sends_single_combined_notification(self):
+        record_file = self.root / 'http_requests.jsonl'
+        mock_http = self.root / 'mock_net_http.rb'
+        mock_http.write_text(
+            '''
+require 'json'
+require 'net/http'
+require 'uri'
+
+RECORD_FILE = __RECORD_FILE__
+FakeResp = Struct.new(:code, :body)
+
+class Net::HTTP
+  def request(req, body = nil, &block)
+    uri = req.uri
+    path = uri.path
+    req_body = req.body
+    if req_body.nil? && req.body_stream
+      chunks = []
+      while (chunk = req.body_stream.read(16_384))
+        chunks << chunk
+      end
+      req_body = chunks.join
+    end
+
+    if path == '/apiv2/app/getCOSToken'
+      form = URI.decode_www_form(req_body.to_s).to_h
+      btype = form['buildType']
+      File.open(RECORD_FILE, 'a') { |f| f.puts(JSON.generate(kind: 'token', buildType: btype, desc: form['buildUpdateDescription'])) }
+      key = "#{btype}-key-123"
+      resp = {
+        code: 0,
+        data: {
+          endpoint: 'https://cos.mock.local/cos-upload',
+          key: key,
+          params: { key: key }
+        }
+      }
+      FakeResp.new('200', JSON.generate(resp))
+    elsif path == '/cos-upload'
+      File.open(RECORD_FILE, 'a') { |f| f.puts(JSON.generate(kind: 'upload', bytes: req_body.to_s.bytesize)) }
+      FakeResp.new('204', '')
+    elsif path == '/apiv2/app/buildInfo'
+      qs = URI.decode_www_form(uri.query.to_s).to_h
+      bkey = qs['buildKey']
+      shortcut = bkey.to_s.start_with?('ios') ? 'ios-short' : 'and-short'
+      resp = {
+        code: 0,
+        data: {
+          buildName: 'DualDemo',
+          buildVersion: '2.6.0',
+          buildBuildVersion: '88',
+          buildShortcutUrl: shortcut,
+          buildKey: bkey
+        }
+      }
+      FakeResp.new('200', JSON.generate(resp))
+    elsif path.include?('/open-apis/bot/v2/hook/')
+      File.open(RECORD_FILE, 'a') { |f| f.puts(JSON.generate(kind: 'feishu', payload: JSON.parse(req_body.to_s))) }
+      FakeResp.new('200', JSON.generate(code: 0, msg: 'ok'))
+    else
+      FakeResp.new('404', 'not found')
+    end
+  end
+end
+'''.replace('__RECORD_FILE__', json.dumps(str(record_file))),
+            encoding='utf-8',
+        )
+
+        flutter_dir = self.root / 'ship_dual_flutter'
+        (flutter_dir / 'ios').mkdir(parents=True)
+        (flutter_dir / 'android').mkdir(parents=True)
+        (flutter_dir / 'pubspec.yaml').write_text('name: dual_demo\nversion: 2.6.0+88\n', encoding='utf-8')
+
+        fake_bin = self.root / 'fake_bin'
+        fake_bin.mkdir()
+        fake_flutter = fake_bin / 'flutter'
+        fake_flutter.write_text(
+            '#!/usr/bin/env python3\n'
+            'import os, sys, zipfile\n'
+            'args = sys.argv[1:]\n'
+            'if args[:2] == ["build", "ipa"]:\n'
+            '    os.makedirs("build/ios/ipa", exist_ok=True)\n'
+            '    with zipfile.ZipFile("build/ios/ipa/DualDemo.ipa", "w") as zf:\n'
+            '        zf.writestr("Payload/DualDemo.app/Info.plist", b"<?xml version=\\"1.0\\"?><plist><dict><key>CFBundleName</key><string>DualDemo</string><key>ApiUrl</key><string>https://uat.acme-corp.io</string></dict></plist>")\n'
+            'elif args[:2] == ["build", "apk"]:\n'
+            '    os.makedirs("build/app/outputs/flutter-apk", exist_ok=True)\n'
+            '    with zipfile.ZipFile("build/app/outputs/flutter-apk/app-release.apk", "w") as zf:\n'
+            '        zf.writestr("AndroidManifest.xml", b"manifest")\n'
+            '        zf.writestr("classes.dex", b"https://uat.acme-corp.io/api")\n',
+            encoding='utf-8',
+        )
+        fake_flutter.chmod(0o755)
+
+        (flutter_dir / '.xship.yml').write_text(
+            'presets:\n'
+            '  uat:\n'
+            '    type: flutter\n'
+            '    platform: all\n'
+            '    export_method: ad-hoc\n'
+            '    skip_pub_get: true\n'
+            '    inspect: false\n'
+            '    forbid_hosts:\n'
+            '      - dev.acme-corp.io\n'
+            '    expect_hosts:\n'
+            '      - uat.acme-corp.io\n'
+            '    pgyer: true\n'
+            '    pgyer_desc: "UAT dual build"\n',
+            encoding='utf-8',
+        )
+
+        env = {
+            'PATH': f"{fake_bin}:{self.env.get('PATH', '')}",
+            'RUBYOPT': f'-r{mock_http}',
+            'PGYER_API_KEY': 'test_api_key_dual',
+            'PGYER_API_BASE': 'https://api.pgyer.mock',
+            'XSHIP_FEISHU_WEBHOOK': 'https://open.feishu.cn/open-apis/bot/v2/hook/test-hook',
+            'XSHIP_HISTORY_FILE': str(self.root / 'dual_history.jsonl'),
+        }
+        res = self.run_xship('ship', 'uat', str(flutter_dir), '--non-interactive', env=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        events = [json.loads(line) for line in record_file.read_text(encoding='utf-8').splitlines() if line.strip()]
+        tokens = [e['buildType'] for e in events if e['kind'] == 'token']
+        uploads = [e for e in events if e['kind'] == 'upload']
+        feishu_calls = [e['payload'] for e in events if e['kind'] == 'feishu']
+
+        self.assertEqual(tokens, ['ios', 'android'])
+        self.assertEqual(len(uploads), 2)
+        self.assertEqual(len(feishu_calls), 1, 'Dual-platform deferred upload must send exactly 1 combined notification')
+        card = feishu_calls[0]['card']
+        self.assertIn('iOS + Android', card['header']['title']['content'])
+        action_urls = [btn['url'] for btn in card['elements'][-1]['actions']]
+        self.assertEqual(action_urls, ['https://www.pgyer.com/ios-short', 'https://www.pgyer.com/and-short'])
+
+    def test_simulated_homebrew_libexec_layout_runs_all_subcommands(self):
+        import shutil
+
+        libexec = self.root / 'brew-cellar' / 'libexec'
+        (libexec / 'lib').mkdir(parents=True)
+        shutil.copyfile(REPO / 'scripts/install.sh', libexec / 'install.sh')
+        shutil.copyfile(REPO / 'scripts/lib/xship_common.rb', libexec / 'lib/xship_common.rb')
+        for rb in (REPO / 'scripts').glob('*.rb'):
+            shutil.copyfile(rb, libexec / rb.name)
+
+        isolated_env = dict(self.env)
+        isolated_env['XSHIP_XCODE_APPS_DIR'] = str(self.root / 'empty-apps')
+        isolated_env['XSHIP_PROFILES_DIR'] = str(self.root / 'empty-profiles')
+
+        for subcmd in ('build', 'android', 'flutter', 'inspect', 'pgyer', 'doctor', 'history', 'ship', 'bump', 'init-ci'):
+            res = subprocess.run(
+                ['bash', str(libexec / 'install.sh'), subcmd, '--help'],
+                cwd=self.root,
+                env=isolated_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f'{subcmd} --help failed in libexec layout: {res.stderr}')
+            self.assertNotIn('LoadError', res.stderr)
+
+        doc_res = subprocess.run(
+            ['bash', str(libexec / 'install.sh'), 'doctor', str(self.root), '--json'],
+            cwd=self.root,
+            env=isolated_env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        # Note: on macOS with empty-apps dir, doctor exits 1 due to missing Xcode, but must still emit valid JSON without LoadError
+        self.assertNotIn('LoadError', doc_res.stderr)
+        data = json.loads(doc_res.stdout)
+        self.assertIn('checks', data)
+
 
 if __name__ == '__main__':
     unittest.main()

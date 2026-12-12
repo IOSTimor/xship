@@ -223,6 +223,7 @@ if not os.environ.get('MISSING_IPA'):
         archive=self.root/'template.tar.gz'
         with tarfile.open(archive,'w:gz') as tar:
             tar.add(REPO/'scripts/build_local.rb',arcname='template/scripts/build_local.rb')
+            tar.add(REPO/'scripts/lib/xship_common.rb',arcname='template/scripts/lib/xship_common.rb')
             tar.add(REPO/'ios-newapp-template',arcname='template/ios-newapp-template')
         isolated=self.root/'install.sh'
         shutil.copyfile(REPO/'scripts/install.sh',isolated)

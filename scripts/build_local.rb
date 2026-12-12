@@ -6,6 +6,7 @@ require 'open3'
 require 'optparse'
 require 'shellwords'
 require 'tmpdir'
+require_relative 'lib/xship_common'
 
 class LocalIpaBuilder
   class Error < StandardError; end
@@ -25,7 +26,8 @@ class LocalIpaBuilder
       notify: [],
       bark: [],
       feishu_secret: nil,
-      notify_enabled: true
+      notify_enabled: true,
+      result_json: nil
     }
     @parser = OptionParser.new do |parser|
       parser.banner = "Usage: #{ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')} build [PROJECT_DIRECTORY] [options]"
@@ -51,6 +53,7 @@ class LocalIpaBuilder
       parser.on('--bark URL_OR_KEY', 'Send Bark iOS push notification after upload (repeatable)') { |value| @options[:bark] << value }
       parser.on('--feishu-secret SECRET', 'Feishu custom bot signing secret') { |value| @options[:feishu_secret] = value }
       parser.on('--no-notify', 'Disable automatic notifications after upload') { @options[:notify_enabled] = false }
+      parser.on('--result-json PATH', 'Write exported artifact metadata as JSON') { |value| @options[:result_json] = value }
       parser.on('--dry-run', 'Inspect Xcode and print the plan without installing tools or building') { @options[:dry_run] = true }
       parser.on('-h', '--help', 'Show help') { puts parser; return }
       name = ENV.fetch('SCRIPT_NAME_OVERRIDE', 'xship')
@@ -80,95 +83,12 @@ class LocalIpaBuilder
 
   private
 
-  def installed_xcode_apps
-    apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
-    Dir.glob(File.join(apps_dir, 'Xcode*.app'))
-       .select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }
-       .sort
-  end
-
-  def xcode_short_version(app_path)
-    plist = File.join(app_path, 'Contents', 'Info.plist')
-    return nil unless File.file?(plist)
-
-    stdout, status = Open3.capture2('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', plist)
-    return nil unless status.success?
-
-    ver = stdout.strip
-    ver.empty? ? nil : ver
-  rescue StandardError
-    nil
-  end
-
-  def active_developer_dir
-    stdout, status = Open3.capture2('xcode-select', '-p')
-    status.success? ? stdout.strip : nil
-  rescue StandardError
-    nil
-  end
-
   def resolve_or_prompt_developer_dir
-    return resolve_developer_dir(@options[:xcode]) if @options[:xcode]
-    return nil if ENV['DEVELOPER_DIR'] && !ENV['DEVELOPER_DIR'].strip.empty?
-
-    apps = installed_xcode_apps
-    return nil if apps.length <= 1
-    return nil unless @options[:interactive] && !ENV['CI']
-
-    interactive_io = ($stdin.tty? && $stdout.tty?) || ENV['XSHIP_FORCE_XCODE_PROMPT'] == '1'
-    return nil unless interactive_io
-
-    current = active_developer_dir
-    default_index = apps.index { |app| File.join(app, 'Contents', 'Developer') == current } || 0
-
-    lines = apps.each_with_index.map do |app, index|
-      version = xcode_short_version(app)
-      label = version ? "#{File.basename(app)} (#{version})" : File.basename(app)
-      tag = (index == default_index) ? ' [default]' : ''
-      "  #{index + 1}. #{label}#{tag}"
-    end
-
-    $stdout.puts "Multiple Xcode versions found:\n#{lines.join("\n")}"
-    loop do
-      $stdout.print "Select Xcode [1-#{apps.length}, Enter for #{default_index + 1}]: "
-      $stdout.flush
-      input = $stdin.gets
-      return File.join(apps[default_index], 'Contents', 'Developer') if input.nil? || input.strip.empty?
-
-      index = Integer(input.strip, 10) rescue nil
-      return File.join(apps[index - 1], 'Contents', 'Developer') if index && index.between?(1, apps.length)
-
-      $stdout.puts "Enter a number from 1 to #{apps.length}, or press Enter for default."
-    end
-  end
-
-  def resolve_developer_dir(selector)
-    raise Error, 'Empty value for --xcode' if selector.to_s.strip.empty?
-
-    if selector.include?(File::SEPARATOR) || selector.end_with?('.app')
-      expanded = File.expand_path(selector)
-      candidate = File.directory?(File.join(expanded, 'Contents', 'Developer')) ? File.join(expanded, 'Contents', 'Developer') : expanded
-      raise Error, "Xcode developer directory not found: #{selector}" unless File.directory?(candidate) && File.basename(candidate) == 'Developer'
-      return candidate
-    end
-
-    apps_dir = ENV.fetch('XSHIP_XCODE_APPS_DIR', '/Applications')
-    apps = Dir.glob(File.join(apps_dir, 'Xcode*.app')).select { |app| File.directory?(File.join(app, 'Contents', 'Developer')) }.sort
-    token = selector.strip.downcase
-    exact = apps.select do |app|
-      base = File.basename(app, '.app').downcase
-      base == token || %W[xcode-#{token} xcode_#{token} xcode\ #{token} xcode#{token}].include?(base)
-    end
-    matches = exact.empty? ? apps.select { |app| File.basename(app, '.app').downcase.match?(/\Axcode[-_ ]?#{Regexp.escape(token)}(?:\.|\z)/) } : exact
-    if matches.empty?
-      available = apps.empty? ? 'none' : apps.map { |app| File.basename(app) }.join(', ')
-      raise Error, "No Xcode matching '#{selector}' found in #{apps_dir} (available: #{available})"
-    end
-    if matches.length > 1
-      raise Error, "Multiple Xcode versions match '#{selector}': #{matches.map { |app| File.basename(app) }.join(', ')}. Specify a more exact version."
-    end
-
-    File.join(matches.first, 'Contents', 'Developer')
+    XshipCommon::Xcode.resolve_or_prompt(
+      explicit_selector: @options[:xcode],
+      interactive: @options[:interactive],
+      error_class: Error
+    )
   end
 
   def executable(name)
@@ -366,6 +286,7 @@ class LocalIpaBuilder
       return
     end
 
+    started_at = XshipCommon::Timing.now
     command = fastlane
     # Isolate gym from the app's Fastfile, Gymfile, plugins, dotenv and Bundler config.
     Dir.mktmpdir('ios-local-ipa-') do |temporary|
@@ -387,40 +308,24 @@ class LocalIpaBuilder
     ipa = File.join(output, name)
     raise Error, "fastlane completed but did not produce #{ipa}" unless File.file?(ipa)
 
-    puts "IPA generated: #{ipa}"
+    elapsed = XshipCommon::Timing.format_duration(XshipCommon::Timing.now - started_at)
+    puts "IPA generated: #{ipa} (#{elapsed})"
     dsym = Dir.glob(File.join(output, '*.dSYM.zip')).max_by { |p| File.mtime(p) }
     puts "dSYM archived: #{dsym}" if dsym
+    XshipCommon::Artifacts.write_result_json(@options[:result_json], [{ platform: 'ios', path: ipa, symbols_path: dsym }.compact])
     run_ipa_inspect(ipa) if @options[:inspect]
     if @options[:pgyer]
       upload_to_pgyer!(ipa)
     else
-      record_local_history(ipa, 'ios', symbols_path: dsym)
+      XshipCommon::HistoryBridge.record_local(
+        scripts_dir: __dir__,
+        project: @root,
+        platform: 'ios',
+        package_path: ipa,
+        symbols_path: dsym,
+        app_name: @scheme
+      )
     end
-  end
-
-  def record_local_history(pkg_path, platform, symbols_path: nil)
-    history_path = File.join(__dir__, 'history.rb')
-    return unless File.file?(history_path)
-
-    require history_path
-    git_ctx = nil
-    changelog_path = File.join(__dir__, 'changelog.rb')
-    if File.file?(changelog_path)
-      require changelog_path
-      git_ctx = XshipChangelog.git_context(@root)
-    end
-    XshipHistory.record(
-      project: @root,
-      platform: platform,
-      package_path: pkg_path,
-      symbols_path: symbols_path,
-      size_mb: (File.size(pkg_path).to_f / (1024 * 1024)).round(2),
-      app_name: @scheme || File.basename(pkg_path, File.extname(pkg_path)),
-      branch: git_ctx ? git_ctx[:branch] : nil,
-      commit: git_ctx ? git_ctx[:commit] : nil
-    )
-  rescue StandardError
-    nil
   end
 
   def validate_pgyer_options!

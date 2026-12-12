@@ -26,6 +26,7 @@ jobs:
         run: bundle install
       - name: Validate Ruby syntax
         run: |
+          ruby -c scripts/lib/xship_common.rb
           ruby -c scripts/build_local.rb
           ruby -c scripts/build_android.rb
           ruby -c scripts/build_flutter.rb
