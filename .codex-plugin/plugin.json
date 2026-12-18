@@ -1,6 +1,6 @@
 {
   "name": "xship",
-  "version": "2.7.2",
+  "version": "2.8.0",
   "description": "Build, inspect, version, and deliver iOS, Android, and Flutter apps with the local xship CLI.",
   "author": {
     "name": "IOSTimor",

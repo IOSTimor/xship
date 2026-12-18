@@ -1,9 +1,9 @@
 class Xship < Formula
   desc "iOS & Flutter local IPA builder and App Store release CLI"
   homepage "https://github.com/IOSTimor/xship"
-  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/install.sh"
-  version "2.7.2"
-  sha256 "ef4a399a4444f1badf7a0ce54fb56c4866dace2973109710175d96b4cc376e65"
+  url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/install.sh"
+  version "2.8.0"
+  sha256 "6c8030d8bc94ee13b1c20c4ca37276dd809adcb9e29f54304438222534e75235"
   license "MIT"
 
   depends_on "bash"
@@ -11,72 +11,77 @@ class Xship < Formula
   depends_on "ruby"
 
   resource "xship-common" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/lib/xship_common.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/lib/xship_common.rb"
     sha256 "6dc87f45615e8f65f378cbf8caf1f6ee1fcf73457c530d749a23c2d992aeba82"
   end
 
   resource "local-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/build_local.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/build_local.rb"
     sha256 "cc69e0ff54865c6ffe90754c0567f25195029aa6fc3bfb7d1534a8bb0abacea0"
   end
 
   resource "android-gradle-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/build_android.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/build_android.rb"
     sha256 "78b53c9963ad9c1ec8678f43ff687ae734d3060b5c9c3e0c7468b13a57219b30"
   end
 
   resource "flutter-ipa-builder" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/build_flutter.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/build_flutter.rb"
     sha256 "5e84b7abd08f4db8ea928b5e43b28502846743dda391d7d14a154a61d896a06d"
   end
 
   resource "ipa-inspector" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/inspect_ipa.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/inspect_ipa.rb"
     sha256 "6f27089e30445c22289cc18aec7784c6cea0fd683e55cc4b46371fd601ca7e50"
   end
 
+  resource "xship-compliance" do
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/compliance.rb"
+    sha256 "40a9d40f47b68521638ff5ad4e10807109ed4ece544c98567d6318ad48ee9ddc"
+  end
+
   resource "pgyer-uploader" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/upload_pgyer.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/upload_pgyer.rb"
     sha256 "0bd834b44695a8e5bb0e7308da4697582b1b70a5ead080a13642d745bf38e5e1"
   end
 
   resource "xship-notifier" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/notify.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/notify.rb"
     sha256 "fe91af7c80452e543214e6a5140e72dcb07fd6c782f9a3b7b7d08088554bcb7e"
   end
 
   resource "xship-doctor" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/doctor.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/doctor.rb"
     sha256 "cf5988bc939e750d3b302a9328f3a14d87ca54ad0ada5ef3477cc29604520c1c"
   end
 
   resource "xship-history" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/history.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/history.rb"
     sha256 "1f694793abbbf322c1c4ffea06a26558bf60c4d7b282cff6f0f45ed6d33e74ae"
   end
 
   resource "xship-changelog" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/changelog.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/changelog.rb"
     sha256 "f7b3cdf8a91e6abafc3ad4afff97991c38b5121375376845185eafd5049a50d1"
   end
 
   resource "xship-bump" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/bump.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/bump.rb"
     sha256 "8e0c352b9aa8e08d5a3fc99fa2a3987472997e9df628bca2cd12f0916c4610e0"
   end
 
   resource "xship-ship" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/ship.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/ship.rb"
     sha256 "50a9cd383b173ffd0644092e03a3bb762a558fa695d574360ce5c111541dedd4"
   end
 
   resource "xship-init-ci" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/init_ci.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/init_ci.rb"
     sha256 "e12cf9a3f1c991470fe87a205493fabe145dae4e811b82c986aa642b6bbc9337"
   end
 
   resource "release-commands" do
-    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.7.2/scripts/release.rb"
+    url "https://raw.githubusercontent.com/IOSTimor/xship/v2.8.0/scripts/release.rb"
     sha256 "9341d0864bbf2da559f026f6bbc0661e6dbbb26b77fbe5fb7bbfa525056885b2"
   end
 
@@ -100,6 +105,10 @@ class Xship < Formula
 
     resource("ipa-inspector").stage do
       libexec.install "inspect_ipa.rb"
+    end
+
+    resource("xship-compliance").stage do
+      libexec.install "compliance.rb"
     end
 
     resource("pgyer-uploader").stage do
@@ -143,7 +152,7 @@ class Xship < Formula
       export PATH="#{Formula["ruby"].opt_bin}:$PATH"
       export REPO_OWNER="IOSTimor"
       export REPO_NAME="xship"
-      export REPO_REF="v2.7.2"
+      export REPO_REF="v2.8.0"
       export ARCHIVE_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${REPO_REF}"
       export SCRIPT_NAME_OVERRIDE="$(basename "$0")"
       exec "#{Formula["bash"].opt_bin}/bash" "#{libexec}/install.sh" "$@"
@@ -159,6 +168,7 @@ class Xship < Formula
     assert_match "Usage: xship android", shell_output("#{bin}/xship android --help")
     assert_match "Usage: xship flutter", shell_output("#{bin}/xship flutter --help")
     assert_match "Usage: xship inspect", shell_output("#{bin}/xship inspect --help")
+    assert_match "Usage: xship compliance", shell_output("#{bin}/xship compliance --help")
     assert_match "Usage: xship pgyer", shell_output("#{bin}/xship pgyer --help")
     assert_match "Usage: xship doctor", shell_output("#{bin}/xship doctor --help")
     assert_match "Usage: xship history", shell_output("#{bin}/xship history --help")

@@ -80,6 +80,13 @@ Inspect version, signing, embedded domains, store checks, or compare sizes.
 - `--diff <OLD_PKG> <NEW_PKG>` or `--diff last <NEW_PKG>`
 - `--verbose`, `--all-domains`, `--json`
 
+### `xship compliance [PROJECT_DIR_OR_PKG]`
+Run Apple App Store (iOS) and Google Play (Android) pre-submission compliance checks on a project directory (iOS/Android/Flutter) or exported `.ipa`/`.apk` (`CLEAR` / `WARN` / `BLOCKED`).
+- `--platform auto|ios|android|all`: target platform(s) (default: `auto`)
+- `--min-target-sdk N`: minimum Google Play `targetSdkVersion` (default: `35`)
+- `--strict`: exit non-zero on warnings in addition to blockers
+- `--json`: JSON compliance report with guideline IDs and fixes
+
 ### `xship pgyer <IPA_OR_APK_PATH>`
 Upload an existing `.ipa` or `.apk` to Pgyer API v2.
 - `--api-key KEY`, `--build-type ios|android`, `--project-dir PATH`

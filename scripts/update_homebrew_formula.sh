@@ -11,6 +11,7 @@ BUILDER_SCRIPT_PATH=${BUILDER_SCRIPT_PATH:-scripts/build_local.rb}
 ANDROID_BUILDER_SCRIPT_PATH=${ANDROID_BUILDER_SCRIPT_PATH:-scripts/build_android.rb}
 FLUTTER_BUILDER_SCRIPT_PATH=${FLUTTER_BUILDER_SCRIPT_PATH:-scripts/build_flutter.rb}
 INSPECTOR_SCRIPT_PATH=${INSPECTOR_SCRIPT_PATH:-scripts/inspect_ipa.rb}
+COMPLIANCE_SCRIPT_PATH=${COMPLIANCE_SCRIPT_PATH:-scripts/compliance.rb}
 PGYER_SCRIPT_PATH=${PGYER_SCRIPT_PATH:-scripts/upload_pgyer.rb}
 NOTIFIER_SCRIPT_PATH=${NOTIFIER_SCRIPT_PATH:-scripts/notify.rb}
 DOCTOR_SCRIPT_PATH=${DOCTOR_SCRIPT_PATH:-scripts/doctor.rb}
@@ -40,7 +41,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$COMMON_LIB_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$ANDROID_BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$NOTIFIER_SCRIPT_PATH" "$DOCTOR_SCRIPT_PATH" "$HISTORY_SCRIPT_PATH" "$CHANGELOG_SCRIPT_PATH" "$BUMP_SCRIPT_PATH" "$SHIP_SCRIPT_PATH" "$INIT_CI_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
+for required_file in "$FORMULA_PATH" "$INSTALL_SCRIPT_PATH" "$COMMON_LIB_SCRIPT_PATH" "$BUILDER_SCRIPT_PATH" "$ANDROID_BUILDER_SCRIPT_PATH" "$FLUTTER_BUILDER_SCRIPT_PATH" "$INSPECTOR_SCRIPT_PATH" "$COMPLIANCE_SCRIPT_PATH" "$PGYER_SCRIPT_PATH" "$NOTIFIER_SCRIPT_PATH" "$DOCTOR_SCRIPT_PATH" "$HISTORY_SCRIPT_PATH" "$CHANGELOG_SCRIPT_PATH" "$BUMP_SCRIPT_PATH" "$SHIP_SCRIPT_PATH" "$INIT_CI_SCRIPT_PATH" "$RELEASE_SCRIPT_PATH"; do
   if [[ ! -f "$required_file" ]]; then
     echo "Required file not found: $required_file"
     exit 1
@@ -66,6 +67,10 @@ portable_sed_in_place "/^  resource .*flutter-ipa-builder/,/^  end$/s|^    sha25
 INSPECTOR_SHA=$(shasum -a 256 "$INSPECTOR_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*inspect_ipa.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/inspect_ipa.rb\"|" "$FORMULA_PATH"
 portable_sed_in_place "/^  resource .*ipa-inspector/,/^  end$/s|^    sha256.*|    sha256 \"${INSPECTOR_SHA}\"|" "$FORMULA_PATH"
+
+COMPLIANCE_SHA=$(shasum -a 256 "$COMPLIANCE_SCRIPT_PATH" | awk '{print $1}')
+portable_sed_in_place "s|^    url .*compliance.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/compliance.rb\"|" "$FORMULA_PATH"
+portable_sed_in_place "/^  resource .*xship-compliance/,/^  end$/s|^    sha256.*|    sha256 \"${COMPLIANCE_SHA}\"|" "$FORMULA_PATH"
 
 PGYER_SHA=$(shasum -a 256 "$PGYER_SCRIPT_PATH" | awk '{print $1}')
 portable_sed_in_place "s|^    url .*upload_pgyer.rb\"|    url \"https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/v${VERSION}/scripts/upload_pgyer.rb\"|" "$FORMULA_PATH"

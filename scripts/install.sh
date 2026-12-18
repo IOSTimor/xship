@@ -170,6 +170,7 @@ case "${1:-}" in
   android) MODE=android; shift ;;
   flutter) MODE=flutter; shift ;;
   inspect) MODE=inspect; shift ;;
+  compliance) MODE=compliance; shift ;;
   pgyer) MODE=pgyer; shift ;;
   doctor) MODE=doctor; shift ;;
   history) MODE=history; shift ;;
@@ -191,6 +192,8 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
     exec ruby "$SOURCE_DIR/build_flutter.rb" "$@"
   elif [[ "$MODE" == "inspect" && -f "$SOURCE_DIR/inspect_ipa.rb" ]]; then
     exec ruby "$SOURCE_DIR/inspect_ipa.rb" "$@"
+  elif [[ "$MODE" == "compliance" && -f "$SOURCE_DIR/compliance.rb" ]]; then
+    exec ruby "$SOURCE_DIR/compliance.rb" "$@"
   elif [[ "$MODE" == "pgyer" && -f "$SOURCE_DIR/upload_pgyer.rb" ]]; then
     exec ruby "$SOURCE_DIR/upload_pgyer.rb" "$@"
   elif [[ "$MODE" == "doctor" && -f "$SOURCE_DIR/doctor.rb" ]]; then
@@ -221,6 +224,7 @@ Commands:
   ${SCRIPT_NAME} android [PROJECT_DIR] [options]      原生 Android Gradle 打包导出 APK / AAB
   ${SCRIPT_NAME} flutter [PROJECT_DIR] [options]      Flutter 打包（--platform ios|android|all，导出 IPA/APK/AAB）
   ${SCRIPT_NAME} inspect <IPA_OR_APK> [options]       验包：版本/签名/域名/上架雷区，或 --diff 对比双包体积
+  ${SCRIPT_NAME} compliance [DIR_OR_PKG] [options]    iOS & Android 上架合规预检（App Store / Google Play 拒审风控）
   ${SCRIPT_NAME} pgyer <IPA_OR_APK_PATH> [options]    上传已有 IPA/APK 到蒲公英（API v2，支持进度条与推送通知）
   ${SCRIPT_NAME} doctor [PROJECT_DIR] [options]       环境一键体检（Xcode/证书/Profile过期预警/Flutter/Android/配置）
   ${SCRIPT_NAME} history [PROJECT_DIR] [options]      查看本地构建与蒲公英发布台账（~/.cache/xship/history.jsonl）
@@ -368,6 +372,12 @@ elif [[ "$MODE" == "inspect" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/inspect_ipa.rb" "$@"
+elif [[ "$MODE" == "compliance" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/compliance.rb" ]]; then
+    echo "This version does not include xship compliance" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/compliance.rb" "$@"
 elif [[ "$MODE" == "pgyer" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/upload_pgyer.rb" ]]; then
     echo "This version does not include the Pgyer uploader" >&2

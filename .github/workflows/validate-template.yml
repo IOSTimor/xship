@@ -31,6 +31,7 @@ jobs:
           ruby -c scripts/build_android.rb
           ruby -c scripts/build_flutter.rb
           ruby -c scripts/inspect_ipa.rb
+          ruby -c scripts/compliance.rb
           ruby -c scripts/upload_pgyer.rb
           ruby -c scripts/notify.rb
           ruby -c scripts/doctor.rb

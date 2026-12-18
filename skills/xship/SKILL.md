@@ -1,6 +1,6 @@
 ---
 name: xship
-description: Use when building, inspecting, versioning, or delivering iOS, Android, or Flutter apps with the local xship CLI—including IPA/APK/AAB builds (`xship build`, `xship android`, `xship flutter`), package inspection and size diffs (`xship inspect --forbid-host`, `--diff`), Pgyer (蒲公英) uploads with Feishu/Bark notifications (`xship pgyer`), preset-driven delivery via `.xship.yml` (`xship ship`), version bumping (`xship bump`), environment/signing diagnostics (`xship doctor`), build history (`xship history`), CI template generation (`xship init-ci`), or Fastlane/TestFlight/App Store release flows (`xship init`, `testflight`, `metadata`, `submit`). Do not use for writing app feature code, scaffolding new Xcode projects, or configuring fastlane match.
+description: Use when building, inspecting, auditing store compliance, versioning, or delivering iOS, Android, or Flutter apps with the local xship CLI—including IPA/APK/AAB builds (`xship build`, `xship android`, `xship flutter`), package inspection and size diffs (`xship inspect --forbid-host`, `--diff`), App Store & Google Play pre-submission compliance audits (`xship compliance`), Pgyer (蒲公英) uploads with Feishu/Bark notifications (`xship pgyer`), preset-driven delivery via `.xship.yml` (`xship ship`), version bumping (`xship bump`), environment/signing diagnostics (`xship doctor`), build history (`xship history`), CI template generation (`xship init-ci`), or Fastlane/TestFlight/App Store release flows (`xship init`, `testflight`, `metadata`, `submit`). Do not use for writing app feature code, scaffolding new Xcode projects, or configuring fastlane match.
 ---
 
 # xship
@@ -16,6 +16,7 @@ Classify every command before running it:
 1. **Read-only / Preview (safe to run directly)**
    - `xship doctor [DIR] --json`
    - `xship inspect <PKG> --json`, `xship inspect --diff ...`
+   - `xship compliance [DIR_OR_PKG] --json`
    - `xship history [DIR] --json`
    - `xship ship --list [DIR]`
    - Any mutating or release command with `--dry-run`
@@ -63,6 +64,7 @@ Choose the narrowest subcommand matching the user's goal:
 | Build native Android `.apk` / `.aab` via Gradle | `xship android [DIR]` |
 | Build Flutter iOS and/or Android packages | `xship flutter [DIR] --platform ios\|android\|all` |
 | Inspect `.ipa`/`.apk` version, signing, domains, store checks, or size diff | `xship inspect <PKG>` / `--diff last <PKG>` |
+| Run Apple App Store & Google Play pre-submission compliance audit (project or `.ipa`/`.apk`) | `xship compliance [DIR_OR_PKG] --json` |
 | Upload an existing `.ipa`/`.apk` to Pgyer (蒲公英) + notify | `xship pgyer <PKG>` |
 | Bump version or build number across Flutter / Android / iOS | `xship bump [build\|patch\|minor\|major] [DIR]` |
 | View local build & upload ledger | `xship history [DIR] --json` |
@@ -79,7 +81,7 @@ For exact flags, environment variables, and examples, read [`references/commands
 
 ### 4. Execute & Verify Output
 
-- Prefer `--json` on `doctor`, `inspect`, `history`, and `bump` for reliable parsing.
+- Prefer `--json` on `doctor`, `inspect`, `compliance`, `history`, and `bump` for reliable parsing.
 - Use `--result-json <PATH>` on `build`, `android`, or `flutter` when downstream steps need machine-readable artifact metadata.
 - When uploading to Pgyer (`--pgyer` or `xship pgyer`), default to `--pgyer-desc auto` (or `--desc auto` for `xship pgyer`) if the user did not supply a custom release note, so testers receive an automatic read-only `git log` summary.
 - After producing an `.ipa` or `.apk`, verify it with `xship inspect <PKG> --json` (add `--forbid-host` / `--expect-host` when environment domain guards apply), and also run `xship inspect --diff last <PKG> --json` when prior build history exists so size changes are reported.
