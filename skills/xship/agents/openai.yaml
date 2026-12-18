@@ -1,0 +1,4 @@
+interface:
+  display_name: "xship"
+  short_description: "Build, inspect, version, and ship mobile apps with xship CLI"
+  default_prompt: "Use $xship to check local build readiness, build or inspect mobile packages, or run a delivery workflow."

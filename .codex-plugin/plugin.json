@@ -1,0 +1,40 @@
+{
+  "name": "xship",
+  "version": "2.7.1",
+  "description": "Build, inspect, version, and deliver iOS, Android, and Flutter apps with the local xship CLI.",
+  "author": {
+    "name": "IOSTimor",
+    "url": "https://github.com/IOSTimor"
+  },
+  "homepage": "https://github.com/IOSTimor/xship",
+  "repository": "https://github.com/IOSTimor/xship",
+  "license": "MIT",
+  "keywords": [
+    "ios",
+    "android",
+    "flutter",
+    "ipa",
+    "apk",
+    "fastlane",
+    "pgyer",
+    "testflight",
+    "app-store",
+    "release",
+    "cli"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "xship",
+    "shortDescription": "Local mobile build & ship CLI",
+    "longDescription": "Operate the local xship CLI to run environment and signing profile diagnostics, export iOS/Android/Flutter packages, inspect artifacts for domain guards and size diffs, upload to Pgyer with Feishu/Bark notifications, and run preset or App Store release flows.",
+    "developerName": "IOSTimor",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use $xship to check local build readiness, inspect packages, or run a mobile build and delivery workflow."
+    ]
+  }
+}

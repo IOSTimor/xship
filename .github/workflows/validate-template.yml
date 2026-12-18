@@ -49,6 +49,21 @@ jobs:
           for script in scripts/*.sh ios-newapp-template/scripts/*.sh; do
             bash -n "$script"
           done
+      - name: Validate skill and plugin metadata
+        run: |
+          ruby -rjson -ryaml -e '
+            manifest = JSON.parse(File.read(".codex-plugin/plugin.json"))
+            raise "Invalid plugin name" unless manifest["name"] == "xship"
+            sd = manifest.dig("interface", "shortDescription").to_s
+            raise "shortDescription too long (#{sd.length})" if sd.empty? || sd.length > 30
+            skill_md = File.read("skills/xship/SKILL.md")
+            fm = YAML.safe_load(skill_md[/\A---\n(.*?)\n---\n/m, 1])
+            raise "Invalid skill name" unless fm["name"] == "xship"
+            raise "Missing skill description" if fm["description"].to_s.strip.empty?
+            oy = YAML.safe_load(File.read("skills/xship/agents/openai.yaml"))
+            raise "Missing $xship default_prompt" unless oy.dig("interface", "default_prompt").to_s.include?("$xship")
+            raise "Missing references/commands.md" unless File.file?("skills/xship/references/commands.md")
+          '
       - name: Regression tests with temporary projects and action doubles
         run: python3 -m unittest discover -s tests -v
       - name: List available lanes
