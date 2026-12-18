@@ -18,6 +18,9 @@ Inspect local build and Pgyer upload ledger (`~/.cache/xship/history.jsonl`).
 - `--json`: JSON output
 - `--clear`: clear ledger (destructive; require confirmation)
 
+### `xship docs [--url]`
+Open the public user guide in the default browser (`--url` prints the URL only without opening a browser).
+
 ## 2. Preset Delivery & Versioning
 
 ### `xship ship <PRESET> [PROJECT_DIR]`

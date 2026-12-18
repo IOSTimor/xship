@@ -3,6 +3,8 @@
 set -euo pipefail
 
 FORMULA_PATH=${FORMULA_PATH:-Formula/xship.rb}
+PLUGIN_MANIFEST_PATH_EXPLICIT=${PLUGIN_MANIFEST_PATH+set}
+PLUGIN_MANIFEST_PATH=${PLUGIN_MANIFEST_PATH:-.codex-plugin/plugin.json}
 INSTALL_SCRIPT_PATH=${INSTALL_SCRIPT_PATH:-scripts/install.sh}
 COMMON_LIB_SCRIPT_PATH=${COMMON_LIB_SCRIPT_PATH:-scripts/lib/xship_common.rb}
 BUILDER_SCRIPT_PATH=${BUILDER_SCRIPT_PATH:-scripts/build_local.rb}
@@ -111,6 +113,11 @@ portable_sed_in_place "s|^  sha256 \".*\"|  sha256 \"${SHA}\"|" "$FORMULA_PATH"
 if [[ "$FORMULA_PATH" == "Formula/xship.rb" ]]; then
   mkdir -p templates/homebrew-tap/Formula
   cp "$FORMULA_PATH" templates/homebrew-tap/Formula/xship.rb
+fi
+
+if [[ ( "$FORMULA_PATH" == "Formula/xship.rb" || -n "$PLUGIN_MANIFEST_PATH_EXPLICIT" ) && -f "$PLUGIN_MANIFEST_PATH" ]]; then
+  portable_sed_in_place "s|^  \"version\": \".*\"|  \"version\": \"${VERSION}\"|" "$PLUGIN_MANIFEST_PATH"
+  echo "Updated $PLUGIN_MANIFEST_PATH"
 fi
 
 echo "Updated $FORMULA_PATH"
