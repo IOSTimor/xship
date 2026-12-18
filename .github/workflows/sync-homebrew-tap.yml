@@ -1,0 +1,44 @@
+name: Sync Homebrew Tap
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout xship
+        uses: actions/checkout@v4
+
+      - name: Check HOMEBREW_TAP_TOKEN secret
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "HOMEBREW_TAP_TOKEN secret is not configured; skipping automatic tap sync."
+            exit 0
+          fi
+          echo "TAP_TOKEN_SET=true" >> "$GITHUB_ENV"
+
+      - name: Sync Formula/xship.rb to IOSTimor/homebrew-xship
+        if: env.TAP_TOKEN_SET == 'true'
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/IOSTimor/homebrew-xship.git" /tmp/homebrew-xship
+          mkdir -p /tmp/homebrew-xship/Formula
+          cp templates/homebrew-tap/Formula/xship.rb /tmp/homebrew-xship/Formula/xship.rb
+          cd /tmp/homebrew-xship
+          if git diff --quiet Formula/xship.rb; then
+            echo "Formula/xship.rb is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/xship.rb
+          git commit -m "chore: sync xship formula for ${TAG_NAME}"
+          git push origin main

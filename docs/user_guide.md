@@ -53,10 +53,10 @@
 首次安装，一行即可：
 
 ```bash
-brew install IOSTimor/tap/xship
+brew install IOSTimor/xship/xship
 ```
 
-Homebrew 会自动添加 `IOSTimor/homebrew-tap` 并一并安装所需的 Ruby 和 fastlane。工具不会替你创建 Xcode 项目、开发者账号或证书。
+Homebrew 会自动添加 `IOSTimor/homebrew-xship` 并一并安装所需的 Ruby 和 fastlane。工具不会替你创建 Xcode 项目、开发者账号或证书。
 
 升级到最新版：
 
@@ -190,7 +190,7 @@ xship flutter "/path/to/flutter-app" \
 ### GitHub Actions 示例
 
 ```yaml
-- run: brew install IOSTimor/tap/xship
+- run: brew install IOSTimor/xship/xship
 - run: |
     xship flutter . \
       --export-method app-store \
@@ -457,7 +457,7 @@ xship submit --version 2.0.0 --build-number 42 --dry-run
 
 | 现象 | 怎么处理 |
 |---|---|
-| `command not found: xship` | 执行 `brew install IOSTimor/tap/xship`，确认终端 `PATH` 包含 Homebrew bin |
+| `command not found: xship` | 执行 `brew install IOSTimor/xship/xship`，确认终端 `PATH` 包含 Homebrew bin |
 | Pod / 老项目报 deployment target 不兼容当前 Xcode | 使用 `--xcode 26`（或 `--xcode /Applications/Xcode-26.3.app`）切到对应 Xcode 版本打包 |
 | `No Xcode project/workspace found` | 检查路径是否是 App 目录，或用 `--workspace`／`--project` 指向工程 |
 | `Not a Flutter project (missing pubspec.yaml)` | `xship flutter` 需要传入 Flutter 根目录（包含 `pubspec.yaml` 和 `ios/`） |

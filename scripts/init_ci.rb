@@ -109,7 +109,7 @@ class XshipInitCi
                   fetch-depth: 0
 
               - name: Install xship
-                run: brew install IOSTimor/tap/xship
+                run: brew install IOSTimor/xship/xship
 
               - name: Build & distribute with xship
                 run: #{cmd}
@@ -124,7 +124,7 @@ class XshipInitCi
           variables:
             XSHIP_NO_UPDATE_CHECK: "1"
           script:
-            - command -v xship >/dev/null 2>&1 || brew install IOSTimor/tap/xship
+            - command -v xship >/dev/null 2>&1 || brew install IOSTimor/xship/xship
             - #{cmd}
           when: manual
       YAML
@@ -142,7 +142,7 @@ class XshipInitCi
           - checkout: self
             fetchDepth: 0
 
-          - script: brew install IOSTimor/tap/xship
+          - script: brew install IOSTimor/xship/xship
             displayName: Install xship
 
           - script: #{cmd}

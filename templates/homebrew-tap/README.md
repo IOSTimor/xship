@@ -1,4 +1,4 @@
-# homebrew-tap
+# homebrew-xship
 
 Homebrew tap for [`xship`](https://github.com/IOSTimor/xship) — iOS & Flutter local IPA builder and App Store release CLI.
 
@@ -7,7 +7,7 @@ Homebrew tap for [`xship`](https://github.com/IOSTimor/xship) — iOS & Flutter 
 ## Install
 
 ```bash
-brew install IOSTimor/tap/xship
+brew install IOSTimor/xship/xship
 ```
 
 ## Upgrade
@@ -39,5 +39,5 @@ Append `--dry-run` to preview without contacting Apple or running Flutter/Xcode;
 Scaffold this tap repository locally from the main repository:
 
 ```bash
-bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-tap IOSTimor homebrew-tap
+bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-xship IOSTimor homebrew-xship
 ```

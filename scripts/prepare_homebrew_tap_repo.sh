@@ -4,7 +4,7 @@ set -euo pipefail
 
 TARGET_DIR=${1:-}
 TAP_OWNER=${2:-IOSTimor}
-TAP_REPO=${3:-homebrew-tap}
+TAP_REPO=${3:-homebrew-xship}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -13,7 +13,7 @@ SOURCE_FORMULA="${REPO_ROOT}/Formula/xship.rb"
 TARGET_DIR_ABS=""
 
 if [[ -z "$TARGET_DIR" ]]; then
-  echo "Usage: bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-tap [owner] [repo]"
+  echo "Usage: bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-xship [owner] [repo]"
   exit 1
 fi
 
@@ -31,13 +31,13 @@ cp "$TEMPLATE_DIR/.gitignore" "$TARGET_DIR_ABS/.gitignore"
 cp "$TEMPLATE_DIR/.github/workflows/test-formula.yml" "$TARGET_DIR_ABS/.github/workflows/test-formula.yml"
 
 if sed --version >/dev/null 2>&1; then
-  sed -i "s|IOSTimor/homebrew-tap|${TAP_OWNER}/${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
-  sed -i "s|IOSTimor/tap|${TAP_OWNER}/${TAP_ALIAS}|g" "$TARGET_DIR_ABS/README.md"
-  sed -i "s|homebrew-tap|${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
+  sed -i "s|IOSTimor/homebrew-xship|${TAP_OWNER}/${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
+  sed -i "s|IOSTimor/xship/xship|${TAP_OWNER}/${TAP_ALIAS}/xship|g" "$TARGET_DIR_ABS/README.md"
+  sed -i "s|homebrew-xship|${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
 else
-  sed -i '' "s|IOSTimor/homebrew-tap|${TAP_OWNER}/${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
-  sed -i '' "s|IOSTimor/tap|${TAP_OWNER}/${TAP_ALIAS}|g" "$TARGET_DIR_ABS/README.md"
-  sed -i '' "s|homebrew-tap|${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
+  sed -i '' "s|IOSTimor/homebrew-xship|${TAP_OWNER}/${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
+  sed -i '' "s|IOSTimor/xship/xship|${TAP_OWNER}/${TAP_ALIAS}/xship|g" "$TARGET_DIR_ABS/README.md"
+  sed -i '' "s|homebrew-xship|${TAP_REPO}|g" "$TARGET_DIR_ABS/README.md"
 fi
 
 echo "Prepared Homebrew tap scaffold at: $TARGET_DIR_ABS"

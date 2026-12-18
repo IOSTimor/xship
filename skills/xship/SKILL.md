@@ -43,7 +43,7 @@ command -v xship && xship --version
 
 - If `xship` is missing:
   - If running inside the `xship` source repo, you may invoke `bash scripts/install.sh <subcommand> ...` after telling the user.
-  - Otherwise, instruct the user to install via `brew install IOSTimor/tap/xship` and stop.
+  - Otherwise, instruct the user to install via `brew install IOSTimor/xship/xship` and stop.
 - Before building, uploading, or troubleshooting failures, run a read-only health check:
 
 ```bash

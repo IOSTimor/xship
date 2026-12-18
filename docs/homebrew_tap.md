@@ -6,26 +6,26 @@ This repository already supports direct formula installation:
 brew install --formula https://raw.githubusercontent.com/IOSTimor/xship/main/Formula/xship.rb
 ```
 
-For a shorter and clearer Homebrew experience, publish a dedicated tap repository named `homebrew-tap`.
+For a shorter and clearer Homebrew experience, publish a dedicated tap repository named `homebrew-xship`.
 
 The recommended user-facing flow then becomes:
 
 ```bash
-brew install IOSTimor/tap/xship
+brew install IOSTimor/xship/xship
 ```
 
 That corresponds to this tap repository:
 
-- repository name: `homebrew-tap`
+- repository name: `homebrew-xship`
 - formula path: `Formula/xship.rb`
 
 ## Suggested flow
 
-1. Create or rename the tap repository to `IOSTimor/homebrew-tap`
+1. Create or rename the tap repository to `IOSTimor/homebrew-xship`
 2. Generate the tap scaffold locally:
 
 ```bash
-bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-tap IOSTimor homebrew-tap
+bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-xship IOSTimor homebrew-xship
 ```
 
 3. Commit the generated files into the tap repository
@@ -33,7 +33,7 @@ bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-tap IOSTimor homebre
 5. Test the tap locally
 
 ```bash
-brew install IOSTimor/tap/xship
+brew install IOSTimor/xship/xship
 xship
 ```
 
@@ -63,7 +63,7 @@ based on the current hash of:
 To generate the tap repository skeleton itself, use:
 
 ```bash
-bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-tap IOSTimor homebrew-tap
+bash scripts/prepare_homebrew_tap_repo.sh /path/to/homebrew-xship IOSTimor homebrew-xship
 ```
 
 The v1.4.1 formula pins `install.sh`, `build_local.rb` and `release.rb` by tag and checksum. It installs the builder beside the launcher, so `xship build` executes locally. Ruby and fastlane are explicit dependencies. The helper updates all checksums and URLs; publish the matching source tag before publishing the tap. It does not create or push tags.

@@ -9,7 +9,7 @@
 ## Homebrew 安装和使用
 
 ```bash
-brew install IOSTimor/tap/xship
+brew install IOSTimor/xship/xship
 xship build /path/to/your/ios-project
 ```
 
