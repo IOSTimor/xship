@@ -93,9 +93,17 @@ check_for_updates() {
     read -r reply || true
     if [[ "$reply" == "y" || "$reply" == "Y" ]]; then
       if brew update && brew upgrade "$SCRIPT_NAME"; then
-        printf 'Updated %s to %s.\n' "$SCRIPT_NAME" "$latest" >&2
-        if [[ "${XSHIP_UPDATE_NO_REEXEC:-0}" != "1" ]] && command -v "$SCRIPT_NAME" >/dev/null 2>&1; then
-          exec "$SCRIPT_NAME" "$@"
+        local installed_version=""
+        if command -v "$SCRIPT_NAME" >/dev/null 2>&1; then
+          installed_version=$(XSHIP_NO_UPDATE_CHECK=1 "$SCRIPT_NAME" --version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)
+        fi
+        if [[ -n "$installed_version" ]] && version_gt "$latest" "$installed_version"; then
+          printf 'Homebrew tap still serves %s (latest tag is %s); continuing with %s.\n' "$installed_version" "$latest" "$installed_version" >&2
+        else
+          printf 'Updated %s to %s.\n' "$SCRIPT_NAME" "$latest" >&2
+        fi
+        if [[ "${XSHIP_UPDATE_NO_REEXEC:-0}" != "1" ]] && [[ "$installed_version" != "$current" ]] && command -v "$SCRIPT_NAME" >/dev/null 2>&1; then
+          XSHIP_NO_UPDATE_CHECK=1 exec "$SCRIPT_NAME" "$@"
         fi
       else
         printf 'Homebrew update failed; continuing with %s.\n' "$current" >&2

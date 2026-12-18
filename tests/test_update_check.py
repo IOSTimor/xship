@@ -180,6 +180,43 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertEqual(ver.returncode, 0, ver.stdout + ver.stderr)
         self.assertIn('New version of xship available: v2.3.3 -> v2.4.2', ver.stderr)
 
+    def test_does_not_loop_when_homebrew_tap_lags_behind_latest_tag(self):
+        # Mock an installed xship wrapper that remains on v2.7.0 after `brew upgrade`
+        fake_xship = self.mock_bin / 'xship'
+        fake_xship.write_text(textwrap.dedent(f'''\
+            #!/bin/bash
+            export REPO_REF="v2.7.0"
+            export SCRIPT_NAME_OVERRIDE="xship"
+            exec bash {str(INSTALLER)!r} "$@"
+        '''), encoding='utf-8')
+        fake_xship.chmod(fake_xship.stat().st_mode | stat.S_IEXEC)
+
+        self.write_cache('v2.7.1')
+        loop_env = dict(self.env, REPO_REF='v2.7.0')
+        loop_env.pop('XSHIP_UPDATE_NO_REEXEC', None)
+
+        res = subprocess.run(
+            [str(fake_xship), 'flutter', str(self.flutter_dir), '--dry-run'],
+            cwd=self.root,
+            env=loop_env,
+            input='y\ny\ny\n',
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(
+            'Homebrew tap still serves v2.7.0 (latest tag is v2.7.1); continuing with v2.7.0.',
+            res.stderr,
+        )
+        self.assertNotIn('Updated xship to v2.7.1.', res.stderr)
+        self.assertEqual(
+            self.brew_log.read_text(encoding='utf-8').splitlines(),
+            ['update', 'upgrade xship'],
+        )
+        self.assertIn('Dry run complete.', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
