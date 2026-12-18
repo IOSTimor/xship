@@ -177,6 +177,7 @@ case "${1:-}" in
   ship) MODE=ship; shift ;;
   bump) MODE=bump; shift ;;
   init-ci) MODE=init-ci; shift ;;
+  skill) MODE=skill; shift ;;
   testflight|metadata|submit) MODE=release; RELEASE_COMMAND=$1; shift ;;
 esac
 
@@ -206,6 +207,8 @@ if [[ "$MODE" != "install" && -n "$INSTALL_SOURCE" && -f "$INSTALL_SOURCE" ]]; t
     exec ruby "$SOURCE_DIR/bump.rb" "$@"
   elif [[ "$MODE" == "init-ci" && -f "$SOURCE_DIR/init_ci.rb" ]]; then
     exec ruby "$SOURCE_DIR/init_ci.rb" "$@"
+  elif [[ "$MODE" == "skill" && -f "$SOURCE_DIR/skill.rb" ]]; then
+    exec ruby "$SOURCE_DIR/skill.rb" "$@"
   elif [[ "$MODE" == "release" && -f "$SOURCE_DIR/release.rb" ]]; then
     exec ruby "$SOURCE_DIR/release.rb" "$RELEASE_COMMAND" "$@"
   fi
@@ -231,6 +234,7 @@ Commands:
   ${SCRIPT_NAME} ship <PRESET> [PROJECT_DIR]          按 .xship.yml 预设一键交付（支持 --init / --list / 域名门禁）
   ${SCRIPT_NAME} bump [build|patch|minor|major]       跨端版本号递增（Flutter / Android / iOS，支持 --dry-run）
   ${SCRIPT_NAME} init-ci <github|gitlab|azure>        一键生成标准 CI/CD 流水线 YAML 模板
+  ${SCRIPT_NAME} skill <install|status|uninstall>     一键安装/同步/查看内置 AI Agent Skill（Gemini/Codex/Agents）
   ${SCRIPT_NAME} init <PROJECT_DIR> [options]         初始化 Fastlane 发布配置模板
   ${SCRIPT_NAME} testflight [PROJECT_DIR] [options]   打包并上传到 TestFlight
   ${SCRIPT_NAME} metadata [PROJECT_DIR] [options]     上传 App Store 应用描述与截图素材
@@ -414,6 +418,12 @@ elif [[ "$MODE" == "init-ci" ]]; then
     exit 1
   fi
   ruby "$EXTRACTED_DIR/scripts/init_ci.rb" "$@"
+elif [[ "$MODE" == "skill" ]]; then
+  if [[ ! -f "$EXTRACTED_DIR/scripts/skill.rb" ]]; then
+    echo "This version does not include xship skill" >&2
+    exit 1
+  fi
+  ruby "$EXTRACTED_DIR/scripts/skill.rb" "$@"
 elif [[ "$MODE" == "release" ]]; then
   if [[ ! -f "$EXTRACTED_DIR/scripts/release.rb" ]]; then
     echo "This template version does not include release subcommands" >&2

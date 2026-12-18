@@ -18,6 +18,7 @@ Classify every command before running it:
    - `xship inspect <PKG> --json`, `xship inspect --diff ...`
    - `xship compliance [DIR_OR_PKG] --json`
    - `xship history [DIR] --json`
+   - `xship skill status --json`
    - `xship ship --list [DIR]`
    - Any mutating or release command with `--dry-run`
 2. **Local Build / Repo Edits (preview with `--dry-run` first when non-trivial)**
@@ -69,6 +70,7 @@ Choose the narrowest subcommand matching the user's goal:
 | Bump version or build number across Flutter / Android / iOS | `xship bump [build\|patch\|minor\|major] [DIR]` |
 | View local build & upload ledger | `xship history [DIR] --json` |
 | Generate GitHub Actions / GitLab CI / Azure Pipelines YAML | `xship init-ci <github\|gitlab\|azure> [DIR]` |
+| Install, check, or uninstall the bundled `xship` Agent Skill | `xship skill <install\|status\|uninstall>` |
 | Initialize Fastlane template or run TestFlight / metadata / App Store submit | `xship init` / `testflight` / `metadata` / `submit` |
 
 For exact flags, environment variables, and examples, read [`references/commands.md`](references/commands.md).

@@ -41,6 +41,7 @@ jobs:
           ruby -c scripts/ship.rb
           ruby -c scripts/init_ci.rb
           ruby -c scripts/release.rb
+          ruby -c scripts/skill.rb
           ruby -c ios-newapp-template/fastlane/Fastfile
           ruby -c ios-newapp-template/fastlane/Appfile
           ruby -c Formula/xship.rb

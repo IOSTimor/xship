@@ -21,6 +21,14 @@ Inspect local build and Pgyer upload ledger (`~/.cache/xship/history.jsonl`).
 ### `xship docs [--url]`
 Open the public user guide in the default browser (`--url` prints the URL only without opening a browser).
 
+### `xship skill <install|status|uninstall>`
+Install, inspect, or remove the bundled `xship` Agent Skill across Gemini/Antigravity, Codex, and Agents global directories (defaults to symlinking the Homebrew `opt/xship` path so `brew upgrade xship` keeps the skill up to date automatically).
+- `--target auto|gemini|codex|agents|all`: target skill directory (default: `auto`)
+- `--copy`: copy files instead of creating a symlink
+- `--force`: overwrite an existing skill directory or symlink
+- `--dry-run`: preview planned changes without modifying files
+- `--json`: output structured status/result as JSON
+
 ## 2. Preset Delivery & Versioning
 
 ### `xship ship <PRESET> [PROJECT_DIR]`
