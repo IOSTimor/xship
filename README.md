@@ -268,6 +268,13 @@ bundle exec fastlane ios submit_review \
     └── scripts/
 ```
 
+### AI Agent Skill & Codex Plugin
+
+This repository ships a first-class Agent Skill ([skills/xship/SKILL.md](skills/xship/SKILL.md)) and a Codex plugin manifest ([.codex-plugin/plugin.json](.codex-plugin/plugin.json)) so AI coding agents can safely drive your local `xship` CLI (`doctor`, `build`, `android`, `flutter`, `inspect`, `pgyer`, `ship`, `bump`, `init-ci`, and App Store release flows) with `--dry-run`, `--non-interactive`, and confirmation gates.
+
+- **Prerequisite**: install `xship` locally (`brew install IOSTimor/tap/xship`) and ensure Xcode/Flutter/Android signing works on your machine.
+- **Install the Skill**: copy `skills/xship` into your agent's global skills directory (e.g. `~/.gemini/config/skills/xship`, `~/.agents/skills/xship`, or `~/.codex/skills/xship`), or load this repository as a Codex plugin.
+
 ### More Docs
 
 - Onboarding: [docs/fastlane_ios_onboarding_guide.md](docs/fastlane_ios_onboarding_guide.md)
@@ -516,6 +523,13 @@ bundle exec fastlane ios submit_review \
     │   └── screenshots/
     └── scripts/
 ```
+
+### AI Agent Skill 与 Codex 插件
+
+本仓库内置标准 Agent Skill（[skills/xship/SKILL.md](skills/xship/SKILL.md)）和 Codex 插件清单（[.codex-plugin/plugin.json](.codex-plugin/plugin.json)），可让 AI 编程助手基于本机 `xship` CLI 安全执行环境体检、打包导出、验包与体积对比、蒲公英上传、飞书/Bark 通知及 App Store 发布流程（内置 `--dry-run`、`--non-interactive` 与高危操作确认门禁）。
+
+- **前置条件**：先在本机安装 `xship`（`brew install IOSTimor/tap/xship`），并确保本地 Xcode / Flutter / Android 签名环境可用。
+- **安装使用**：将仓库中的 `skills/xship` 复制到对应 Agent 的全局技能目录（如 `~/.gemini/config/skills/xship`、`~/.agents/skills/xship` 或 `~/.codex/skills/xship`），或在 Codex 中作为插件加载本仓库。
 
 ### 更多文档
 

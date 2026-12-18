@@ -81,7 +81,8 @@ For exact flags, environment variables, and examples, read [`references/commands
 
 - Prefer `--json` on `doctor`, `inspect`, `history`, and `bump` for reliable parsing.
 - Use `--result-json <PATH>` on `build`, `android`, or `flutter` when downstream steps need machine-readable artifact metadata.
-- After producing an `.ipa` or `.apk`, verify it with `xship inspect <PKG> --json` (add `--forbid-host` / `--expect-host` when environment domain guards apply, or `--diff last <PKG>` to check size regressions).
+- When uploading to Pgyer (`--pgyer` or `xship pgyer`), default to `--pgyer-desc auto` (or `--desc auto` for `xship pgyer`) if the user did not supply a custom release note, so testers receive an automatic read-only `git log` summary.
+- After producing an `.ipa` or `.apk`, verify it with `xship inspect <PKG> --json` (add `--forbid-host` / `--expect-host` when environment domain guards apply), and also run `xship inspect --diff last <PKG> --json` when prior build history exists so size changes are reported.
 - For App Store releases, never invent placeholder metadata or screenshots; report missing Apple-side prerequisites or `fastlane/.env` variables clearly.
 
 ### 5. Report Clearly
